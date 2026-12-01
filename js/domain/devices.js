@@ -6,8 +6,9 @@
 
 const categoryOfDevice = (d) => categoryByName(d.area);
 
-/** O usuário gerencia o aparelho na Área de Trabalho? (executa tarefas e a categoria é da função dele) */
-const managesDevice = (profile, d) => executes(profile) && canSeeCategory(profile, d.area);
+/** O usuário gerencia o aparelho na Área de Trabalho? (funcionário/administrador e a categoria é da função dele) */
+const managesDevice = (profile, d) => (profile?.role === 'admin' || (profile?.role === 'func' && !logOnlyDevices(profile)))
+  && canSeeCategory(profile, d.area);
 
 // ---------- Alerta de manutenção periódica ----------
 const DAY = 24 * 60 * MIN;

@@ -10,29 +10,38 @@
 
 /** Abas da barra de navegação por papel. */
 const NAV_TABS = {
-  func: [['agenda', 'Agenda'], ['tarefas', 'Tarefas'], ['workstation', 'Área de Trabalho']],
+  func: [['agenda', 'Agenda'], ['tarefas', 'Tarefas'], ['equipe', 'Equipe'], ['workstation', 'Área de Trabalho']],
   sol: [['agenda', 'Agenda'], ['tarefas', 'Tarefas'], ['equipe', 'Equipe'], ['aparelhos', 'Aparelhos']],
   admin: [['agenda', 'Agenda'], ['tarefas', 'Tarefas'], ['equipe', 'Equipe'], ['workstation', 'Área de Trabalho'], ['empresa', 'Empresa']],
 };
-const tabsFor = (role) => NAV_TABS[role] || NAV_TABS.sol;
+/** Abas do perfil: pelo papel; cargos só-anotação (ex.: Impressão) trocam a Área de Trabalho por Aparelhos + Estoque. */
+function tabsFor(profile) {
+  if (profile?.role === 'func' && logOnlyDevices(profile)) {
+    return [['agenda', 'Agenda'], ['tarefas', 'Tarefas'], ['equipe', 'Equipe'], ['aparelhos', 'Aparelhos'], ['estoque', 'Estoque']];
+  }
+  return NAV_TABS[profile?.role] || NAV_TABS.sol;
+}
 
-/** Telas: aba → [função de renderização, papéis permitidos (vazio = todos)]. */
+/** Telas: aba → [função de renderização, papéis permitidos (vazio = todos) ou regra (perfil → true/false)]. */
 const VIEWS = {
   agenda: [viewAgenda, []],
   tarefas: [viewTasks, []],
-  equipe: [viewTeam, ['sol', 'admin']],
-  aparelhos: [viewDevices, ['sol']],
-  workstation: [viewWorkstation, ['func', 'admin']],
-  wcfg: [viewWorkstationConfig, ['func']],
-  folgas: [viewTimeOff, ['func', 'admin']],
+  equipe: [viewTeam, []],
+  aparelhos: [viewDevices, (p) => p.role === 'sol' || logOnlyDevices(p)],
+  workstation: [viewWorkstation, (p) => p.role === 'admin' || (p.role === 'func' && !logOnlyDevices(p))],
+  wcfg: [viewWorkstationConfig, (p) => p.role === 'func' && !logOnlyDevices(p)],
+  estoque: [viewStock, (p) => hasStock(p)],
+  folgas: [viewTimeOff, []],
   empresa: [viewCompany, ['admin']],
   perfil: [viewAccount, []],
   tutoriais: [viewTutorials, []],
 };
 
-function canSee(tab, role) {
+function canSee(tab, profile) {
   const view = VIEWS[tab];
-  return !!view && (!view[1].length || view[1].includes(role));
+  if (!view) return false;
+  const rule = view[1];
+  return typeof rule === 'function' ? !!rule(profile || {}) : !rule.length || rule.includes(profile?.role);
 }
 
 function goTo(tab) {
@@ -77,7 +86,7 @@ function render() {
     return;
   }
 
-  if (!canSee(ui.tab, state.me.role)) ui.tab = 'agenda';
+  if (!canSee(ui.tab, state.me)) ui.tab = 'agenda';
   $('#nav').innerHTML = navHtml();
   $('#nfab').classList.toggle('show', canRequest());
   $('#app').classList.toggle('wide', ui.tab === 'agenda');

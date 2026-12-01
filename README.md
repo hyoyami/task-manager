@@ -43,13 +43,14 @@ Distribui pedidos entre quem solicita e quem executa, monta a agenda de cada fun
 ## Visão geral
 
 O TASK MANAGER é um sistema web **multiempresa**, usado no celular (em campo) e no computador (na mesa).
-Cada empresa tem seus dados isolados e três papéis:
+Cada empresa tem seus dados isolados. **Todo mundo pode pedir e receber tarefas** — cada pessoa tem a própria
+agenda, define a duração do que recebe e executa (iniciar, pausar, concluir com relato). O papel define o resto:
 
-| Papel | O que faz |
+| Papel | Além de pedir e receber tarefas |
 |---|---|
-| **Administrador** | Cria a empresa, cadastra aparelhos, aceita membros (ou convida por link), define papéis e funções, endereço e feriados. Também pede e executa tarefas. |
-| **Funcionário** | Recebe tarefas, define a duração, organiza a própria agenda, executa (iniciar, pausar, concluir com relato) e cuida dos aparelhos da sua função. |
-| **Solicitante** | Pede tarefas (com ou sem aparelho), acompanha a agenda da equipe, a disponibilidade de cada um e o status dos aparelhos. |
+| **Administrador** | Cria a empresa, cadastra aparelhos, aceita membros (ou convida por link), define papéis e funções, endereço e feriados. |
+| **Funcionário** | Tem um cargo: **TI** cuida dos aparelhos das categorias do cargo (Área de Trabalho), dos problemas e dos tutoriais; **Impressão** consulta e anota nos aparelhos, controla o **Estoque** de materiais e recebe a "Reabastecer Tinta" periódica de cada impressora. O administrador pode criar outros cargos. |
+| **Solicitante** | Acompanha os aparelhos da empresa (status e log) e pode anotar no histórico de cada um. |
 
 A ideia central: **quem pede não precisa saber quando dá**. O solicitante descreve o problema; o funcionário só
 informa quanto tempo leva e toca em **Aceitar** — o sistema encontra o horário, reorganiza pela urgência e avisa
@@ -75,6 +76,10 @@ todo mundo do que mudou.
 - Aparelhos da empresa por categoria, com **status automático** (Inoperante → Em manutenção → Operacional) e **log** de tudo o que aconteceu.
 - Organização livre arrastando (grupos, ordem), edição de nome/IP/categoria, alerta quando uma manutenção periódica está para vencer.
 - Problemas pré-definidos por categoria e **tutoriais** passo a passo com fotos.
+
+**Estoque**
+- Materiais com saldo e estoque mínimo (aviso quando chega nele), entradas e usos ligados à impressora e à tarefa.
+- Ao concluir uma tarefa, o material usado já sai do estoque.
 
 **Empresa e contas**
 - Cadastro com **confirmação de e-mail**, login por e-mail ou nome de usuário, contas salvas no aparelho.

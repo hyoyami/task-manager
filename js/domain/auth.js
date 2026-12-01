@@ -168,7 +168,7 @@ async function changePassword() {
 
 // ---------- Sincronização em tempo real ----------
 /** Último conteúdo recebido de cada coleção (antes do filtro por empresa). */
-const raw = { profiles: {}, companies: {}, invites: {}, tasks: {}, devices: {}, tutorials: {}, notifs: [] };
+const raw = { profiles: {}, companies: {}, invites: {}, tasks: {}, devices: {}, tutorials: {}, stock: {}, notifs: [] };
 
 /**
  * Recalcula o estado visível a partir do que chegou do banco, limitado à empresa do usuário.
@@ -194,6 +194,7 @@ function applyCompanyScope() {
   state.devices = pick(raw.devices);
   state.myDevices = Object.fromEntries(Object.entries(state.devices).filter(([, d]) => managesDevice(me, d)));
   state.tutorials = pick(raw.tutorials);
+  state.stock = pick(raw.stock);
   state.notifs = raw.notifs.filter((n) => !n.company || inCompany(n));
 }
 
@@ -229,7 +230,7 @@ function startSession(aid) {
   // Mesma conta reassinando (entrou/saiu de empresa): mantém o que está na tela até os dados novos
   // chegarem, para não piscar "Carregando…" nem perder o que a pessoa estava preenchendo.
   if (raw.uid !== aid) {
-    Object.assign(raw, { uid: aid, profiles: {}, companies: {}, invites: {}, tasks: {}, devices: {}, tutorials: {}, notifs: [] });
+    Object.assign(raw, { uid: aid, profiles: {}, companies: {}, invites: {}, tasks: {}, devices: {}, tutorials: {}, stock: {}, notifs: [] });
   }
   const db = state.db;
   const onError = (err) => console.error(err);
@@ -255,7 +256,7 @@ function startSession(aid) {
 
     db.collection('companies').onSnapshot((snap) => { raw.companies = mapOf(snap, true); refresh(); syncHolidays(); }, onError),
     db.collection('invites').onSnapshot((snap) => { raw.invites = mapOf(snap, true); refresh(); }, onError),
-    db.collection('tasks').onSnapshot((snap) => { raw.tasks = mapOf(snap); refresh(); activateDueTasks(); reflowPausedTasks(); }, onError),
+    db.collection('tasks').onSnapshot((snap) => { raw.tasks = mapOf(snap); refresh(); activateDueTasks(); reflowPausedTasks(); scheduleOwnPending(); }, onError),
 
     db.collection('notifs').where('to', '==', aid).onSnapshot((snap) => {
       const list = snap.docs.map((d) => ({ ...d.data(), _id: d.id }));
@@ -272,5 +273,6 @@ function startSession(aid) {
       (err) => { onError(err); say('Não foi possível carregar os aparelhos.'); }),
 
     db.collection('tutorials').onSnapshot((snap) => { raw.tutorials = mapOf(snap); refresh(); }, onError),
+    db.collection('stock').onSnapshot((snap) => { raw.stock = mapOf(snap, true); refresh(); }, onError),
   );
 }

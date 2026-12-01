@@ -93,6 +93,7 @@ def cleanup():
     sql(f"""
       delete from public.notifs    where to_user in {ids};
       delete from public.tutorials where data->>'by' in {ids};
+      delete from public.stock     where data->>'by' in {ids};
       delete from public.tasks     where req in {ids} or emp in {ids};
       delete from public.devices   where owner in {ids};
       delete from public.invites   where data->>'by' in {ids};
@@ -254,6 +255,15 @@ def main():
             h2 = admin.pg.evaluate_handle(claim)
             results = sorted([h1.json_value(), h2.json_value()])
             assert results == ["Outro funcionário já pegou esta tarefa.", "ok"], results
+            # Todos recebem tarefas: a solicitante também assume uma tarefa aberta (regra do banco: claim_task).
+            sol.click("#nfab")
+            sol.pg.fill("#f_t", "Aberta para a solicitante")
+            sol.pg.fill("#f_d", "Qualquer um pode pegar")
+            sol.click("#f_go")
+            sol.pg.wait_for_function("allTasks().some(t => t.title === 'Aberta para a solicitante')", timeout=15000)
+            sol_pool = sol.pg.evaluate("allTasks().find(t => t.title === 'Aberta para a solicitante').id")
+            r = sol.db_call(f"await db.call('claim_task', {{ task_id: '{sol_pool}' }})")
+            assert r == "ok", "solicitante deve conseguir assumir tarefa aberta: " + r
             r = out.db_call(f"await db.call('claim_task', {{ task_id: '{open_id}' }})") if False else None
 
             # Funcionário edita problemas da categoria (empresa), mas não renomeia a empresa.
@@ -279,6 +289,15 @@ def main():
             admin.pg.wait_for_function(f"(state.devices['{dev_id}']?.log || []).some(l => l.x === 'Anotação de Sara Teste: Papel acabou')", timeout=15000)
             r = out.db_call(f"await db.call('add_device_log', {{ dev_id: '{dev_id}', txt: 'invasão' }})")
             assert r.startswith("erro"), r
+
+            # Estoque (tabela nova): funcionário cadastra e movimenta; solicitante não; outra empresa não vê.
+            r = func.db_call(f"await db.doc('stock/e2e-{STAMP}').set({{ id: 'e2e-{STAMP}', company: '{company}', name: 'Tinta E2E', unit: 'L', qty: 2, min: 1, by: '{func_id}', moves: [] }})")
+            assert r == "ok", r
+            r = func.db_call(f"await db.doc('stock/e2e-{STAMP}').update({{ qty: 1 }})")
+            assert r == "ok", r
+            r = sol.db_call(f"await db.doc('stock/sol-{STAMP}').set({{ id: 'sol-{STAMP}', company: '{company}', name: 'X', by: '{sol_id}' }})")
+            assert r.startswith("erro"), "solicitante não cadastra material: " + r
+            admin.pg.wait_for_function(f"state.stock['e2e-{STAMP}']?.qty === 1", timeout=15000)  # tempo real
 
             # Segurança dentro da empresa.
             r = sol.db_call(f"await db.doc('profiles/{func_id}').update({{ name: 'Hacker' }})")
@@ -307,9 +326,10 @@ def main():
               const count = (name) => new Promise((ok) => {
                 const off = db.collection(name).onSnapshot((s) => { off(); ok(s.docs.length); });
               });
-              return { tasks: await count('tasks'), devices: await count('devices'), invites: await count('invites') };
+              return { tasks: await count('tasks'), devices: await count('devices'), invites: await count('invites'),
+                       stock: await count('stock') };
             }""")
-            assert leaked == {"tasks": 0, "devices": 0, "invites": 0}, leaked
+            assert leaked == {"tasks": 0, "devices": 0, "invites": 0, "stock": 0}, leaked
             r = out.db_call(f"await db.doc('devices/{dev_id}').update({{ status: 'Fora de uso' }})")
             assert r.startswith("erro"), r
             r = out.db_call(f"await db.call('join_with_invite', {{ code: 'codigo-inexistente' }})")

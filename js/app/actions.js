@@ -410,9 +410,75 @@ async function submitNewTask(btn) {
 async function confirmComplete(btn) {
   const id = ui.modal.doneTaskId;
   const summary = $('#dn_t').value.trim();
+  // Material usado (opcional): confere o saldo antes de concluir.
+  const matId = $('#dn_mat')?.value || '';
+  const q = +($('#dn_q')?.value || 0);
+  const mat = matId && state.stock[matId];
+  if (mat && !(q > 0)) return say('Informe a quantidade de ' + mat.name + ' usada (ou deixe o material em branco).');
+  if (mat && q > (mat.qty || 0)) return say('Saldo insuficiente de ' + mat.name + ': há ' + fmtQty(mat.qty, mat.unit) + '.');
   btn.disabled = true;
   closeModal();
+  const t = state.tasks[id];
   await taskAction(id, 'concluir', summary);
+  if (mat) {
+    await addStockMove(matId, { k: 'out', q, task: id, dev: t?.dev || null, note: 'Uso na tarefa ' + (t?.title || '') });
+    say('Tarefa concluída. ' + fmtQty(q, mat.unit) + ' de ' + mat.name + ' saíram do estoque.');
+  }
+}
+
+// ---------- Estoque ----------
+async function submitMaterial() {
+  const name = $('#st_n').value.trim();
+  const qty = +($('#st_q').value || 0);
+  const min = +($('#st_m').value || 0);
+  if (!name) return say('Informe o nome do material.');
+  if (qty < 0 || min < 0) return say('Quantidades não podem ser negativas.');
+  try {
+    await createMaterial({ name, unit: $('#st_u').value, qty, min });
+  } catch (err) {
+    return say(err.message);
+  }
+  clearFields('st_n', 'st_q', 'st_m');
+  say('Material cadastrado.');
+  render();
+}
+
+async function confirmStockMove(btn) {
+  const { id, k } = ui.modal.stockMove || {};
+  const q = +($('#sm_q').value || 0);
+  btn.disabled = true;
+  try {
+    const m = await addStockMove(id, { k, q, note: $('#sm_note').value.trim(), task: $('#sm_task')?.value || null, dev: $('#sm_dev')?.value || null });
+    closeModal();
+    say((k === 'in' ? 'Entrada registrada' : 'Uso registrado') + '. Saldo: ' + fmtQty(m.qty, m.unit) + '.');
+    render();
+  } catch (err) {
+    btn.disabled = false;
+    say(err.message);
+  }
+}
+
+async function removeMaterial(id) {
+  const m = state.stock[id];
+  if (!m) return;
+  if (!confirm('Excluir o material "' + m.name + '" e todo o histórico dele?')) return;
+  await deleteMaterial(id);
+  say('Material excluído.');
+  render();
+}
+
+/** Cria a tarefa periódica padrão do cargo (ex.: Reabastecer Tinta) para os aparelhos que ainda não têm. */
+async function submitCargoPeriodic(key) {
+  const n = Math.floor(+$('#cp_n_' + key).value);
+  const u = $('#cp_u_' + key).value;
+  const dur = +$('#cp_d_' + key).value;
+  const emp = $('#cp_e_' + key).value;
+  if (!(n >= 1 && n <= 999)) return say('Informe o intervalo (1 a 999).');
+  if (!emp) return say('Ninguém tem este cargo ainda: aceite ou mude um funcionário para ele na lista de membros.');
+  const created = await createCargoPeriodic(key, { n, u, dur, emp });
+  say(created ? plural(created, 'tarefa periódica criada', 'tarefas periódicas criadas') + ' para ' + nameOf(emp) + '.'
+    : 'Todos os aparelhos já têm essa tarefa periódica.');
+  render();
 }
 
 function moveAgendaDay(delta) {
@@ -626,6 +692,8 @@ const ACTIONS_BY_ID = {
   br_open: () => openBreakDialog(),
   pa_open: () => openPartialAbsence(),
   he_open: () => openOvertime(),
+  st_add: submitMaterial,
+  sm_ok: confirmStockMove,
   nd_ok: async (btn) => {
     btn.disabled = true;
     const id = ui.modal.nextDayTask;
@@ -656,6 +724,11 @@ const ACTIONS_BY_DATA = {
   go: (v) => { openMenu(false); ui.wsStep = 'dev'; goTo(v); },
   ag: (v) => { ui.agendaEmp = v; goTo('agenda'); },
   tf: (v) => { ui.taskFilter = v; render(); },
+  stin: (v) => openStockMove(v, 'in'),
+  stout: (v) => openStockMove(v, 'out'),
+  sthist: (v) => openStockHistory(v),
+  stdel: removeMaterial,
+  cgper: submitCargoPeriodic,
   tfclear: () => { ui.taskReq = ''; ui.taskEmp = ''; render(); },
   herm: async (v) => { await removeOvertime(v); say('Hora extra removida.'); render(); },
   pan: (v) => { const n = $('#pa_n'); if (n) n.value = v; },

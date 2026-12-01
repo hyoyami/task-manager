@@ -142,7 +142,7 @@ def finished_at(t):
 
 
 def executes(p):
-    return p.get("role") in ("func", "admin")
+    return p.get("role") in ("func", "admin", "sol")  # todos os papéis recebem tarefas
 
 
 def header(kind, titulo, comp):

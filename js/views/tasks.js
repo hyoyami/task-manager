@@ -7,9 +7,8 @@ const UNLINKED = '__none'; // filtro "Vinculada a: sem usuário vinculado"
 
 function viewTasks() {
   const history = ui.taskFilter === 'hist';
-  // Funcionário: as que executa; solicitante: as que pediu; administrador: ambas.
-  const role = state.me.role;
-  const mine = (t) => (role !== 'sol' && t.emp === state.uid) || (role !== 'func' && t.req === state.uid);
+  // Todos: as que executa e as que pediu.
+  const mine = (t) => t.emp === state.uid || t.req === state.uid;
   const toolbar = '<div class="row toolbar">'
     + '<button class="small' + when(!history, ' primary') + '" data-tf="ativas">Ativas</button>'
     + '<button class="small' + when(history, ' primary') + '" data-tf="hist">Histórico</button></div>';
@@ -51,7 +50,9 @@ function viewTasks() {
     + '</div>' + when(req || emp, '<p class="muted">' + plural(linked.length + unlinked.length, 'tarefa', 'tarefas')
       + ' no filtro · <button class="link" data-tfclear="1">limpar filtros</button></p>') + '</div>' : '';
 
-  const card = (t) => (canTakeTask(t) ? openTaskCard(t) : taskCard(t, { canControl: t.emp === state.uid }));
+  // Abertas que a pessoa pode assumir mostram "Aceitar"; o próprio pedido continua com "Cancelar"
+  // (para assumi-lo, há a faixa "Tarefas para agendar" da Agenda).
+  const card = (t) => (canTakeTask(t) && t.req !== state.uid ? openTaskCard(t) : taskCard(t, { canControl: t.emp === state.uid }));
   return toolbar + filters
     + each(linked, card)
     + when(unlinked.length, '<h2 class="unlinked-head">Sem usuário vinculado</h2>'
@@ -74,13 +75,13 @@ function devicesForSelect() {
 function employeePicker(deviceId) {
   const d = state.devices[deviceId];
   const list = d ? eligibleEmployees(d.area) : employees();
-  const label = d ? 'Quem vai atender (função que cuida de ' + esc(d.area) + ')' : 'Funcionário(s) responsável(is)';
+  const label = d ? 'Quem vai atender (função que cuida de ' + esc(d.area) + ')' : 'Quem vai fazer (um ou mais)';
   const open = d ? 'todos que atendem ' + esc(d.area) : 'todos que atendem o tipo escolhido abaixo';
   return '<label>' + label + '</label>'
     + (each(list, (e) => '<label class="check"><input type="checkbox" class="f_e" value="' + e.id + '"'
       + when(e.id === ui.presetEmp, ' checked') + '>' + esc(e.name) + when(e.id === state.uid, ' (você)')
       + when(e.role === 'admin', ' <span class="muted">· administrador</span>') + '</label>')
-      || '<span class="muted">' + (d ? 'Nenhum funcionário atende esta categoria.' : 'Nenhum funcionário cadastrado.') + '</span>')
+      || '<span class="muted">' + (d ? 'Ninguém atende esta categoria.' : 'Ninguém na empresa ainda.') + '</span>')
     + '<p class="muted">Sem ninguém marcado, a tarefa fica <b>aberta para a equipe</b>: aparece para ' + open
     + ' e o administrador; o primeiro que aceitar fica com ela.</p>'
     + when(!d, '<label for="f_cat">Tipo de tarefa (para tarefa aberta)</label><select id="f_cat"><option value="">Geral — qualquer funcionário</option>'

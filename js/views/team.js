@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Aba Equipe (solicitante): funcionários, disponibilidade agora e atalhos.
+   Aba Equipe (todos): as pessoas da empresa, disponibilidade agora e atalhos (enviar tarefa, ver agenda).
    ========================================================================== */
 'use strict';
 
@@ -14,7 +14,8 @@ function employeeCard({ p, status }) {
     + '<div class="row nowrap">' + avatar(p.id, p.name, 34)
     + '<div><b>' + esc(p.name) + '</b><div class="muted">' + esc(status.x) + ' · ' + active + ' tarefa(s) ativa(s)</div></div></div>'
     + '<span class="nowrap-text"><span class="dot" style="background:' + av.color + '"></span><b>' + av.label + '</b></span></div>'
-    + '<div class="muted mt-6"><b>' + esc(p.role === 'admin' ? 'Administrador' : cargo?.n || 'Funcionário') + '</b></div>'
+    + '<div class="muted mt-6"><b>' + esc(p.role === 'admin' ? 'Administrador' : p.role === 'sol' ? 'Solicitante' : cargo?.n || 'Funcionário') + '</b>'
+    + when(p.id === state.uid, ' <span class="muted">(você)</span>') + '</div>'
     + when(cats.length, '<div class="row gap-sm mt-6">' + each(cats, (c) => tag(esc(c.name))) + '</div>')
     + '<div class="row actions"><button class="small primary" data-send="' + p.id + '">Enviar tarefa</button>'
     + '<button class="small" data-ag="' + p.id + '">Ver agenda</button></div></div>';
@@ -28,5 +29,5 @@ function viewTeam() {
   const legend = '<div class="row gap-lg muted toolbar">'
     + each(AVAILABILITY_ORDER, (k) => '<span><span class="dot" style="background:' + AVAILABILITY[k].color + '"></span>' + AVAILABILITY[k].label + '</span>')
     + '</div>';
-  return '<h1>Equipe</h1>' + legend + (each(list, employeeCard) || emptyCard('Nenhum funcionário cadastrado ainda.'));
+  return '<h1>Equipe</h1>' + legend + (each(list, employeeCard) || emptyCard('Ninguém na empresa ainda.'));
 }

@@ -238,7 +238,7 @@ def main():
         pg.goto(func_link)
         assert "convite" in pg.inner_text("#app")
         r.signup("Ana", "ana@teste.com")
-        assert r.tabs() == ["Agenda", "Tarefas", "Área de Trabalho"], r.tabs()
+        assert r.tabs() == ["Agenda", "Tarefas", "Equipe", "Área de Trabalho"], r.tabs()
         ana_id = pg.evaluate("state.uid")
         r.shot("ana-agenda-vazia")
         r.tab("workstation")
@@ -495,6 +495,8 @@ def main():
         n += mobile_strip_flow(b, shots_dir)
         n += pause_flow(b, shots_dir)
         n += device_edit_flow(b, shots_dir)
+        n += all_roles_flow(b, shots_dir)
+        n += print_cargo_flow(b, shots_dir)
         n += agenda_visibility_flow(b, shots_dir)
         n += break_flow(b, shots_dir)
         n += partial_absence_flow(b, shots_dir)
@@ -682,7 +684,7 @@ def company_flow(browser, shots_dir):
 
     # Hugo (Desenvolvedor) só enxerga os computadores.
     r.login("hugo@teste.com")
-    assert r.tabs() == ["Agenda", "Tarefas", "Área de Trabalho"], r.tabs()
+    assert r.tabs() == ["Agenda", "Tarefas", "Equipe", "Área de Trabalho"], r.tabs()
     r.tab("workstation")
     names = pg.eval_on_selector_all(".device-card .device-name", "e => e.map(x => x.textContent)")
     assert names == ["PC Alfa"], names
@@ -1875,6 +1877,188 @@ def end_of_day_pause_flow(browser, shots_dir):
     assert b["start"] == ms(8, 30, 12), b
     assert any("primeira do próximo dia" in h["x"] for h in a["hist"]), a["hist"]
     # Pausar dentro do expediente não mostra a janela.
+    assert not r.errors, r.errors
+    ctx.close()
+    return len(r.shots)
+
+
+def all_roles_flow(browser, shots_dir):
+    """Todos pedem e recebem tarefas: funcionário cria, solicitante recebe/executa e assume tarefa aberta."""
+    ctx = browser.new_context(viewport={"width": 420, "height": 1400}, timezone_id="America/Sao_Paulo", locale="pt-BR")
+    pg = ctx.new_page()
+    pg.clock.set_fixed_time(NOW)
+    r = Run(pg, shots_dir / "todos" if shots_dir else None)
+    if r.shots_dir:
+        r.shots_dir.mkdir(exist_ok=True)
+    pg.goto(INDEX)
+    r.signup("Bel", "bel@teste.com")
+    r.create_company("Todos Ltda")
+    func_link, sol_link = r.invite("func"), r.invite("sol")
+    r.logout()
+    pg.goto(sol_link)
+    r.signup("Sami", "sami@teste.com")
+    sami = pg.evaluate("state.uid")
+    r.logout()
+    pg.goto(func_link)
+    r.signup("Fabi", "fabi@teste.com")
+    r.tab("workstation")
+    pg.select_option("#w_c", "ti")
+    r.click("#w_save")
+    # Funcionária cria tarefa (antes não tinha o "+") e envia para a solicitante.
+    assert pg.is_visible("#nfab")
+    r.click("#nfab")
+    pg.fill("#f_t", "Revisar planilha")
+    pg.fill("#f_d", "Conferir os valores do mês")
+    pg.check(f'.f_e[value="{sami}"]')
+    r.click("#f_go")
+    t = pg.evaluate("allTasks().find(t => t.title === 'Revisar planilha')")
+    assert t["emp"] == sami and t["status"] == "aguardando", t
+    # E uma aberta para a equipe (geral).
+    r.click("#nfab")
+    pg.fill("#f_t", "Repor papel")
+    pg.fill("#f_d", "Sala 2")
+    r.click("#f_go")
+    r.logout()
+
+    # Solicitante recebe, aceita, executa e conclui; também assume a aberta.
+    r.login("sami")
+    assert [re.sub(r"\d+$", "", x) for x in r.tabs()] == ["Agenda", "Tarefas", "Equipe", "Aparelhos"], r.tabs()
+    assert pg.inner_text('nav [data-tab="tarefas"] .badge') == "2"  # a dela + a aberta
+    r.tab("tarefas")
+    pg.select_option(f'.dsel[data-i="{t["id"]}"]', "30")
+    r.wait(200)
+    r.click(f'[data-a="aceitar"][data-i="{t["id"]}"]')
+    r.tab("agenda")
+    assert "Revisar planilha" in pg.inner_text(".agenda-main")  # agenda própria
+    r.click(f'[data-a="iniciar"][data-i="{t["id"]}"]')
+    r.click(f'.agenda-side [data-a="concluir"][data-i="{t["id"]}"]')
+    pg.fill("#dn_t", "Valores conferidos.")
+    r.click("#dn_ok")
+    r.wait(300)
+    assert pg.evaluate(f"state.tasks['{t['id']}'].status") == "concluida"
+    pool = pg.evaluate("allTasks().find(t => t.title === 'Repor papel').id")
+    pg.select_option(f'.psel[data-i="{pool}"]', "15")
+    r.click(f'[data-claim="{pool}"]')
+    r.wait(300)
+    p = pg.evaluate(f"state.tasks['{pool}']")
+    assert p["emp"] == sami and p["status"] == "agendada", p
+    # Menu: horário de trabalho e folgas também para a solicitante.
+    r.click("#mnb")
+    assert pg.locator('#mn_b [data-go="folgas"]').count() == 1
+    r.click("#mnx")
+    r.shot("solicitante-executa")
+    assert not r.errors, r.errors
+    ctx.close()
+    return len(r.shots)
+
+
+def print_cargo_flow(browser, shots_dir):
+    """Cargo Impressão: aba Aparelhos (só anotar), aba Estoque com saldo e "Reabastecer Tinta" periódica por impressora."""
+    ctx = browser.new_context(viewport={"width": 420, "height": 1400}, timezone_id="America/Sao_Paulo", locale="pt-BR")
+    pg = ctx.new_page()
+    pg.clock.set_fixed_time(NOW)
+    r = Run(pg, shots_dir / "impressao" if shots_dir else None)
+    if r.shots_dir:
+        r.shots_dir.mkdir(exist_ok=True)
+    pg.goto(INDEX)
+    r.signup("Ana Admin", "anaadm@teste.com")
+    r.create_company("Gráfica Cargo", [("Impressora", "Epson 1", "10.0.0.11"), ("Impressora", "HP 2", "10.0.0.12"),
+                                       ("Computador", "PC 1", "10.0.0.21")])
+    devs = pg.evaluate("Object.fromEntries(Object.values(state.devices).map(d => [d.name, d.id]))")
+    link = r.invite("func")
+    r.logout()
+
+    # Funcionário escolhe o cargo Impressão: Aparelhos + Estoque, sem Área de Trabalho.
+    pg.goto(link)
+    r.signup("Ivo", "ivo@teste.com")
+    ivo = pg.evaluate("state.uid")
+    r.tab("workstation")
+    assert "Impressão" in pg.inner_text("#w_c")
+    pg.select_option("#w_c", "impressao")
+    r.click("#w_save")
+    tabs = [re.sub(r"\d+$", "", x) for x in r.tabs()]
+    assert tabs == ["Agenda", "Tarefas", "Equipe", "Aparelhos", "Estoque"], tabs
+    r.click("#mnb")
+    assert pg.locator('#mn_b [data-go="wcfg"]').count() == 0
+    r.click("#mnx")
+    # Aparelhos: só consulta e anotação no log.
+    r.tab("aparelhos")
+    assert pg.locator("[data-devedit], [data-dev]").count() == 0
+    r.click(f'[data-rodev="{devs["Epson 1"]}"]')
+    pg.fill("#rl_t", "Tinta magenta acabando")
+    r.click(f'[data-rlg="{devs["Epson 1"]}"]')
+    assert "Anotação de Ivo: Tinta magenta acabando" in pg.inner_text("#mdb")
+    r.click("#dn_no")
+
+    # Estoque: material com saldo, entrada, uso ligado à impressora, mínimo e saldo insuficiente.
+    r.tab("estoque")
+    pg.fill("#st_n", "Tinta preta")
+    pg.fill("#st_q", "2")
+    pg.select_option("#st_u", "L")
+    pg.fill("#st_m", "1")
+    r.click("#st_add")
+    mat = pg.evaluate("Object.keys(state.stock)[0]")
+    assert "2 L" in pg.inner_text("#app")
+    r.click(f'[data-stin="{mat}"]')
+    pg.fill("#sm_q", "3")
+    pg.fill("#sm_note", "Compra")
+    r.click("#sm_ok")
+    r.click(f'[data-stout="{mat}"]')
+    pg.fill("#sm_q", "4.5")
+    pg.select_option("#sm_dev", devs["HP 2"])
+    r.click("#sm_ok")
+    m = pg.evaluate(f"state.stock['{mat}']")
+    assert m["qty"] == 0.5 and m["moves"][-1]["dev"] == devs["HP 2"] and m["moves"][-1]["k"] == "out", m
+    assert "Abaixo do mínimo" in pg.inner_text("#app")
+    r.click(f'[data-stout="{mat}"]')
+    pg.fill("#sm_q", "1")
+    r.click("#sm_ok")
+    assert "Saldo insuficiente" in toast(r)
+    r.click("#dn_no")
+    r.click(f'[data-stin="{mat}"]')
+    pg.fill("#sm_q", "4")
+    r.click("#sm_ok")
+    r.shot("estoque")
+    r.logout()
+
+    # Administradora: cargo de fábrica Impressão com a periódica "Reabastecer Tinta" — cria para as 2 impressoras.
+    r.login("anaadm")
+    r.tab("empresa")
+    card = pg.locator(".card", has_text="Tarefa periódica padrão: Reabastecer Tinta")
+    assert "De fábrica" in card.inner_text() and "2 sem" in card.inner_text(), card.inner_text()
+    pg.fill("#cp_n_impressao", "15")
+    pg.select_option("#cp_u_impressao", "d")
+    pg.select_option("#cp_d_impressao", "15")
+    assert pg.input_value("#cp_e_impressao") == ivo
+    r.click('[data-cgper="impressao"]')
+    r.wait(400)
+    assert "2 tarefas periódicas criadas" in toast(r), toast(r)
+    per = pg.evaluate("allTasks().filter(t => t.preset === 'Reabastecer Tinta')")
+    assert len(per) == 2 and {t["dev"] for t in per} == {devs["Epson 1"], devs["HP 2"]}, per
+    assert all(t["emp"] == ivo and t["rec"] == {"n": 15, "u": "d"} and t["prio"] == "alta" for t in per), per
+    assert pg.evaluate("state.company.probRec.Impressora['Reabastecer Tinta']") == {"n": 15, "u": "d"}
+    assert "Todos já têm a tarefa" in pg.inner_text(".card:has-text('Reabastecer Tinta')")
+    r.shot("empresa-cargo-impressao")
+    r.logout()
+
+    # Ivo: as duas entram na agenda; conclui uma informando a tinta usada (sai do estoque, ligada à tarefa e impressora).
+    r.login("ivo")
+    r.wait(500)
+    per = pg.evaluate("allTasks().filter(t => t.preset === 'Reabastecer Tinta')")
+    assert all(t["status"] == "agendada" for t in per), [t["status"] for t in per]
+    first = min(per, key=lambda t: t["start"])
+    r.tab("agenda")
+    r.click(f'[data-a="iniciar"][data-i="{first["id"]}"]')
+    r.click(f'.agenda-side [data-a="concluir"][data-i="{first["id"]}"]')
+    pg.select_option("#dn_mat", mat)
+    pg.fill("#dn_q", "0.5")
+    pg.fill("#dn_t", "Tinta reabastecida.")
+    r.click("#dn_ok")
+    r.wait(400)
+    m = pg.evaluate(f"state.stock['{mat}']")
+    assert m["qty"] == 4 and m["moves"][-1]["task"] == first["id"] and m["moves"][-1]["dev"] == first["dev"], m
+    nxt = pg.evaluate(f"allTasks().find(t => t.series === '{first['id']}')")
+    assert nxt and nxt["status"] == "programada" and nxt["emp"] == ivo, nxt
     assert not r.errors, r.errors
     ctx.close()
     return len(r.shots)

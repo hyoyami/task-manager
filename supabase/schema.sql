@@ -69,6 +69,16 @@ create table if not exists public.tutorials (
   updated_at timestamptz not null default now()
 );
 
+-- Estoque: um documento por material { company, name, unit, qty, min, by, created, moves:[{t,k:'in'|'out',q,note,task,dev,by}] }.
+create table if not exists public.stock (
+  id         text primary key,
+  data       jsonb not null default '{}'::jsonb,
+  company    text generated always as (data->>'company') stored,
+  owner      text generated always as (data->>'by') stored,
+  updated_at timestamptz not null default now()
+);
+create index if not exists stock_company_idx on public.stock (company);
+
 -- Empresa e status em todas as tabelas da empresa.
 alter table public.profiles  add column if not exists company text generated always as (data->>'company') stored;
 alter table public.profiles  add column if not exists status  text generated always as (data->>'status') stored;
@@ -102,7 +112,7 @@ end $$;
 do $$
 declare t text;
 begin
-  foreach t in array array['companies', 'invites', 'profiles', 'tasks', 'devices', 'notifs', 'tutorials'] loop
+  foreach t in array array['companies', 'invites', 'profiles', 'tasks', 'devices', 'notifs', 'tutorials', 'stock'] loop
     execute format('drop trigger if exists %I_touch on public.%I', t, t);
     execute format('create trigger %I_touch before update on public.%I for each row execute function public.touch_updated_at()', t, t);
   end loop;
@@ -132,7 +142,7 @@ create or replace function public.doc_merge(tbl text, doc_id text, patch jsonb) 
 language plpgsql security invoker set search_path = public as $$
 declare n int;
 begin
-  if tbl not in ('companies', 'invites', 'profiles', 'tasks', 'devices', 'notifs', 'tutorials') then
+  if tbl not in ('companies', 'invites', 'profiles', 'tasks', 'devices', 'notifs', 'tutorials', 'stock') then
     raise exception 'Coleção inválida: %', tbl;
   end if;
   execute format('update public.%I set data = data || $1 where id = $2', tbl) using patch, doc_id;
@@ -345,8 +355,8 @@ begin
     if cargo is not null and not coalesce((cargo->'cats') ? cat, false) then
       raise exception 'Esta tarefa não é da sua função.';
     end if;
-  elsif p.role is distinct from 'admin' and p.role is distinct from 'func' then
-    raise exception 'Só funcionários e o administrador assumem tarefas.';
+  elsif p.role is null or p.role not in ('admin', 'func', 'sol') then
+    raise exception 'Só membros da empresa assumem tarefas.';
   end if;
 
   update public.tasks
@@ -404,6 +414,7 @@ begin
   delete from public.tasks     where company = cid;
   delete from public.devices   where company = cid;
   delete from public.tutorials where company = cid;
+  delete from public.stock     where company = cid;
   delete from public.notifs    where company = cid;
   delete from public.invites   where company = cid;
   update public.profiles
@@ -434,6 +445,7 @@ alter table public.tasks     enable row level security;
 alter table public.devices   enable row level security;
 alter table public.notifs    enable row level security;
 alter table public.tutorials enable row level security;
+alter table public.stock     enable row level security;
 
 do $$
 declare r record;
@@ -441,7 +453,7 @@ begin
   -- Recria as políticas do zero (script idempotente).
   for r in select policyname, tablename from pg_policies
            where schemaname = 'public'
-             and tablename in ('companies', 'invites', 'profiles', 'tasks', 'devices', 'notifs', 'tutorials') loop
+             and tablename in ('companies', 'invites', 'profiles', 'tasks', 'devices', 'notifs', 'tutorials', 'stock') loop
     execute format('drop policy %I on public.%I', r.policyname, r.tablename);
   end loop;
 end $$;
@@ -489,7 +501,8 @@ create policy devices_insert on public.devices for insert to authenticated with 
 create policy devices_update on public.devices for update to authenticated using (
   company = public.my_company() and (
     public.my_role() in ('func', 'admin')
-    or exists (select 1 from public.tasks t where t.dev = devices.id and t.req = auth.uid()::text)))
+    or exists (select 1 from public.tasks t where t.dev = devices.id
+               and (t.req = auth.uid()::text or t.emp = auth.uid()::text))))
   with check (company = public.my_company());
 create policy devices_delete on public.devices for delete to authenticated using (
   company = public.my_company() and (owner = auth.uid()::text or public.my_role() = 'admin'));
@@ -509,15 +522,25 @@ create policy tutorials_update on public.tutorials for update to authenticated
 create policy tutorials_delete on public.tutorials for delete to authenticated
   using (company = public.my_company() and public.my_role() in ('func', 'admin'));
 
+-- Estoque: da empresa; todos os membros leem; funcionários (cargo com estoque, ex.: Impressão) e o administrador
+-- cadastram e movimentam; apaga quem cadastrou o material ou o administrador.
+create policy stock_select on public.stock for select to authenticated using (company = public.my_company());
+create policy stock_insert on public.stock for insert to authenticated
+  with check (company = public.my_company() and owner = auth.uid()::text and public.my_role() in ('func', 'admin'));
+create policy stock_update on public.stock for update to authenticated
+  using (company = public.my_company() and public.my_role() in ('func', 'admin')) with check (company = public.my_company());
+create policy stock_delete on public.stock for delete to authenticated
+  using (company = public.my_company() and (owner = auth.uid()::text or public.my_role() = 'admin'));
+
 -- Visitantes não logados não acessam nada.
 revoke all on public.companies, public.invites, public.profiles, public.tasks,
-              public.devices, public.notifs, public.tutorials from anon;
+              public.devices, public.notifs, public.tutorials, public.stock from anon;
 
 -- ---------- Tempo real ----------
 do $$
 declare t text;
 begin
-  foreach t in array array['companies', 'invites', 'profiles', 'tasks', 'devices', 'notifs', 'tutorials'] loop
+  foreach t in array array['companies', 'invites', 'profiles', 'tasks', 'devices', 'notifs', 'tutorials', 'stock'] loop
     if not exists (select 1 from pg_publication_tables
                    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t) then
       execute format('alter publication supabase_realtime add table public.%I', t);

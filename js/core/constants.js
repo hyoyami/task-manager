@@ -86,6 +86,18 @@ const CARGOS = {
 const DEFAULT_CATEGORY_ICON = '📦';
 
 /** Problemas de manutenção de fábrica, por categoria (o funcionário pode editar). */
+/**
+ * Cargos de fábrica além do TI (existem em toda empresa; não podem ser excluídos).
+ *   devAccess 'log' = vê os aparelhos na aba Aparelhos só para consultar e anotar no log (sem Área de Trabalho);
+ *   stock = tem a aba Estoque; periodic = tarefa periódica padrão por aparelho da categoria.
+ */
+const CARGO_PRESETS = {
+  impressao: {
+    n: 'Impressão', cats: ['Impressora'], devAccess: 'log', stock: true,
+    periodic: { prob: 'Reabastecer Tinta', cat: 'Impressora', rec: { n: 15, u: 'd' }, dur: 15 },
+  },
+};
+
 const PRESETS = {
   Impressora: ['Encravamento', '3B', 'Limpeza', 'Esvaziar Impressora', 'Trocar Cabeçote'],
 };

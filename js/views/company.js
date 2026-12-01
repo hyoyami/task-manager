@@ -46,14 +46,36 @@ function inviteRow([code, inv]) {
     + '<button class="small danger" data-invdel="' + esc(code) + '">Excluir</button></div></div>';
 }
 
+function cargoPeriodicBlock(key, cargo) {
+  const per = cargo.periodic;
+  const { all, missing } = cargoPeriodicTargets(key);
+  const people = membersWithCargo(key);
+  const rec = per.rec || { n: 15, u: 'd' };
+  return '<hr class="card-sep"><b>Tarefa periódica padrão: ' + esc(per.prob) + '</b>'
+    + '<p class="muted">Uma por aparelho da categoria <b>' + esc(per.cat) + '</b>, urgência alta; ao concluir, a próxima já fica marcada. '
+    + all.length + ' ' + esc(per.cat.toLowerCase()) + '(s) · ' + (all.length - missing.length) + ' com a tarefa · ' + missing.length + ' sem.</p>'
+    + '<div class="grid-2"><div><label for="cp_n_' + key + '">A cada</label><div class="row nowrap gap-sm">'
+    + '<input type="number" id="cp_n_' + key + '" min="1" max="999" value="' + rec.n + '" style="width:80px">'
+    + '<select id="cp_u_' + key + '">' + each(Object.entries(RECURRENCE_UNITS), ([u, [, many]]) => '<option value="' + u + '"' + when(u === rec.u, ' selected') + '>' + many + '</option>') + '</select></div></div>'
+    + '<div><label for="cp_d_' + key + '">Duração</label><select id="cp_d_' + key + '">'
+    + each(DURATION_OPTIONS, (m) => '<option value="' + m + '"' + when(m === (per.dur || 15), ' selected') + '>' + m + ' min</option>') + '</select></div></div>'
+    + '<label for="cp_e_' + key + '">Responsável</label><select id="cp_e_' + key + '">'
+    + (each(people, (p) => '<option value="' + esc(p.id) + '">' + esc(p.name) + '</option>') || '<option value="">Ninguém com este cargo ainda</option>') + '</select>'
+    + '<p class="mb-0"><button class="small primary" data-cgper="' + esc(key) + '"' + when(!missing.length, ' disabled') + '>'
+    + (missing.length ? 'Criar para ' + plural(missing.length, 'aparelho', 'aparelhos') + ' sem a tarefa' : 'Todos já têm a tarefa') + '</button></p>';
+}
+
 function cargoCard([key, cargo]) {
   const cats = companyCategories();
+  const perms = [cargo.devAccess === 'log' ? 'aparelhos: só consultar e anotar no log (aba Aparelhos)' : 'aparelhos: Área de Trabalho',
+    cargo.stock && 'aba Estoque'].filter(Boolean);
   return '<div class="card"><div class="row between"><b>' + esc(cargo.n) + '</b>'
-    + when(Object.keys(companyCargos()).length > 1, '<button class="small danger" data-cgdel="' + esc(key) + '">Excluir</button>') + '</div>'
+    + (cargo.builtin ? tag('De fábrica') : when(Object.keys(companyCargos()).length > 1, '<button class="small danger" data-cgdel="' + esc(key) + '">Excluir</button>')) + '</div>'
+    + '<p class="muted">Pede e recebe tarefas · ' + esc(perms.join(' · ')) + '.</p>'
     + '<p class="muted">Categorias de aparelho que esta função vê e atende:</p><div class="row gap-lg">'
     + each(cats, (c) => '<label class="check day"><input type="checkbox" class="cg-cat" data-cargo="' + esc(key) + '" data-cgcat="' + esc(c.name) + '"'
       + when((cargo.cats || []).includes(c.name), ' checked') + '>' + categoryIcon(c) + esc(c.name) + '</label>')
-    + '</div></div>';
+    + '</div>' + (cargo.periodic ? cargoPeriodicBlock(key, cargo) : '') + '</div>';
 }
 
 /**

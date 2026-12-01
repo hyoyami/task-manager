@@ -20,11 +20,29 @@ const INVITE_PARAM = 'convite';
 const PENDING_INVITE_KEY = 'tm_invite';
 
 // ---------- Funções (cargos) e categorias ----------
-/** Funções da empresa (padrão: TI vendo todas as categorias de fábrica). */
+/**
+ * Funções (cargos) da empresa: as criadas + as de fábrica (TI vendo todas as categorias; Impressão — ver
+ * CARGO_PRESETS). As de fábrica trazem sempre as permissões do preset e ficam marcadas `builtin`.
+ */
 function companyCargos(company = state.company) {
-  if (company?.cargos && Object.keys(company.cargos).length) return company.cargos;
-  return { ti: { n: CARGOS.ti.n, cats: CARGOS.ti.cats.map((c) => c.name) } };
+  const base = company?.cargos && Object.keys(company.cargos).length
+    ? { ...company.cargos } : { ti: { n: CARGOS.ti.n, cats: CARGOS.ti.cats.map((c) => c.name) } };
+  Object.entries(CARGO_PRESETS).forEach(([key, p]) => {
+    const { periodic, ...flags } = p;
+    base[key] = { ...flags, ...(base[key] || {}), devAccess: p.devAccess, stock: p.stock, builtin: true,
+      periodic: { ...periodic, ...(base[key]?.periodic || {}) } };
+  });
+  return base;
 }
+
+/** Cargo (função) do perfil — só funcionário tem cargo. */
+const cargoOf = (profile) => (profile?.role === 'func' ? companyCargos()[profile.ws?.cargo] || null : null);
+
+/** Cargo com aparelhos só para consulta e anotação (ex.: Impressão): sem Área de Trabalho. */
+const logOnlyDevices = (profile = state.me) => cargoOf(profile)?.devAccess === 'log';
+
+/** Tem a aba Estoque: o cargo com estoque (ex.: Impressão) e o administrador. */
+const hasStock = (profile = state.me) => profile?.role === 'admin' || !!cargoOf(profile)?.stock;
 
 /** Todas as categorias da empresa: de fábrica (menos as excluídas) + as criadas. */
 function companyCategories(company = state.company) {
@@ -152,6 +170,51 @@ async function deleteCargo(key) {
   const cargos = { ...companyCargos() };
   delete cargos[key];
   await updateCompany({ cargos });
+}
+
+// ---------- Tarefa periódica padrão do cargo (ex.: Impressão → Reabastecer Tinta em cada impressora) ----------
+/** Quem tem o cargo `key` (funcionários ativos). */
+const membersWithCargo = (key) => Object.values(state.profiles).filter((p) => p.role === 'func' && p.ws?.cargo === key)
+  .sort((a, b) => String(a.name).localeCompare(String(b.name)));
+
+/** Aparelhos da categoria do cargo e quais já têm a tarefa periódica (aberta ou programada). */
+function cargoPeriodicTargets(key) {
+  const per = companyCargos()[key]?.periodic;
+  if (!per) return { all: [], missing: [] };
+  const all = Object.values(state.devices).filter((d) => d.area === per.cat);
+  const has = (d) => allTasks().some((t) => t.dev === d.id && t.preset === per.prob && !FINISHED.includes(t.status));
+  return { all, missing: all.filter((d) => !has(d)) };
+}
+
+/**
+ * Salva o intervalo/duração do cargo, garante o problema com aviso periódico na categoria (alerta nos aparelhos) e
+ * cria a tarefa periódica — alta urgência, para `emp` — em cada aparelho da categoria que ainda não tem.
+ * Nasce "programada" para agora: entra na agenda desta semana e, ao concluir, a próxima já fica marcada.
+ */
+async function createCargoPeriodic(key, { n, u, dur, emp }) {
+  const cargos = companyCargos();
+  const per = { ...cargos[key].periodic, rec: { n, u }, dur };
+  const probs = problemsOf(per.cat);
+  await updateCompany({
+    cargos: { ...cargos, [key]: { ...cargos[key], periodic: per } },
+    probs: { ...(state.company.probs || {}), [per.cat]: probs.includes(per.prob) ? probs : [...probs, per.prob] },
+    probRec: { ...(state.company.probRec || {}), [per.cat]: { ...(state.company.probRec?.[per.cat] || {}), [per.prob]: per.rec } },
+  });
+  const now = Date.now();
+  const { missing } = cargoPeriodicTargets(key);
+  for (const d of missing) {
+    const ref = newDoc('tasks');
+    await ref.set({
+      id: ref.id, company: state.me.company, title: 'Manutenção: ' + per.prob, desc: per.prob + ' — ' + d.name,
+      prio: 'alta', dur, emp, req: state.uid, status: 'programada', created: now, want: now, start: null, initial: null,
+      dev: d.id, devName: d.name, devArea: d.area, devIp: d.ip || '', tipo: 'manutencao', preset: per.prob, rec: per.rec,
+      hist: [{ t: now, x: 'Tarefa criada (periódica padrão do cargo ' + cargos[key].n + ')' },
+        { t: now, x: 'Manutenção periódica: ' + recurrenceLabel(per.rec) }],
+    });
+  }
+  if (missing.length) notify(emp, 'Novas manutenções periódicas: ' + per.prob + ' (' + plural(missing.length, 'aparelho', 'aparelhos') + ')');
+  await activateDueTasks();
+  return missing.length;
 }
 
 // ---------- Entrar numa empresa ----------

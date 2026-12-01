@@ -766,3 +766,10 @@ main.wide { max-width: 1180px; }
 @media (min-width: 900px) {
   .month-day .cal-hol { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
+
+/* ---------- Estoque ---------- */
+.material.low { border-left: 4px solid var(--danger); }
+.material-qty { font-size: 18px; margin: 4px 0; }
+.material-qty b { font-variant-numeric: tabular-nums; }
+.tag-warn { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
+.stock-alert { border-left: 4px solid var(--danger); }

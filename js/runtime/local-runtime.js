@@ -137,7 +137,7 @@
       var cid = key.slice('companies/'.length);
       Object.keys(store).forEach(function (k) {
         var v = store[k];
-        if (/^(tasks|devices|tutorials|notifs|invites)\//.test(k) && v.company === cid) delete store[k];
+        if (/^(tasks|devices|tutorials|notifs|invites|stock)\//.test(k) && v.company === cid) delete store[k];
         else if (k.indexOf('profiles/') === 0 && v.company === cid) store[k] = Object.assign({}, v, { company: null, status: null, role: null });
       });
       delete store[key];
@@ -167,8 +167,8 @@
         var company = store['companies/' + t.company] || {};
         var cargo = (company.cargos || {})[(me.ws || {}).cargo];
         if (cargo && (cargo.cats || []).indexOf(t.cat) < 0) throw new Error('Esta tarefa não é da sua função.');
-      } else if (me.role !== 'admin' && me.role !== 'func') {
-        throw new Error('Só funcionários e o administrador assumem tarefas.');
+      } else if (['admin', 'func', 'sol'].indexOf(me.role) < 0) {
+        throw new Error('Só membros da empresa assumem tarefas.');
       }
       var hist = (t.hist || []).concat([{ t: Date.now(), x: 'Assumida por ' + (me.name || '—') }]);
       await docRef('tasks/' + args.task_id).update({ emp: currentAid, hist: hist });

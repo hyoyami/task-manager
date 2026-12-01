@@ -36,6 +36,8 @@ const state = {
   myDevices: {},
   /** tutorials/<id> → passo de tutorial. */
   tutorials: {},
+  /** Estoque da empresa: materiais com saldo e movimentos (ver domain/stock.js). */
+  stock: {},
 };
 
 const ui = {
@@ -99,6 +101,7 @@ const ui = {
     startAction: null, // 'iniciar' | 'retomar'
     deviceEdit: null, // aparelho em edição
     nextDayTask: null, // pausada depois do expediente (enviar para o próximo dia?)
+    stockMove: null, // { id do material, k: 'in' | 'out' } na janela de movimento do estoque
     deviceDelete: null, // aparelho aguardando confirmação de exclusão
     category: null,
     /** Problema em edição (índice na lista da categoria). */
@@ -116,7 +119,7 @@ const ui = {
 function resetSession() {
   Object.assign(state, {
     me: null, company: null, companies: {}, joinRequests: [], invites: {},
-    profiles: {}, tasks: {}, notifs: [], devices: {}, myDevices: {}, tutorials: {},
+    profiles: {}, tasks: {}, notifs: [], devices: {}, myDevices: {}, tutorials: {}, stock: {},
   });
   Object.assign(ui, {
     tab: 'agenda',
@@ -141,14 +144,18 @@ const updateMyProfile = (patch) => doc('profiles/' + state.uid).update(patch);
 /** Perfil com a jornada padrão preenchida. */
 const profileOf = (id) => ({ ...DEFAULT_SCHEDULE, ...(state.profiles[id] || {}) });
 const nameOf = (id) => state.profiles[id]?.name || '—';
-/** Quem executa tarefas (agenda própria): funcionários e o administrador. */
-const executes = (p) => p?.role === 'func' || p?.role === 'admin';
+/** Papéis de membro da empresa. Todos pedem e recebem tarefas (cada um tem agenda própria). */
+const MEMBER_ROLES = ['admin', 'func', 'sol'];
+/** Quem pode receber/executar tarefas: qualquer membro com papel (funcionário, solicitante ou administrador). */
+const executes = (p) => MEMBER_ROLES.includes(p?.role);
 const employees = () => Object.values(state.profiles).filter(executes);
 const isAdmin = () => state.me?.role === 'admin';
-/** Usuário logado executa tarefas (funcionário ou administrador). */
+/** Usuário logado executa tarefas (todos os papéis). */
 const isEmployee = () => executes(state.me);
-/** Usuário logado pede tarefas (solicitante ou administrador). */
-const canRequest = () => state.me?.role === 'sol' || state.me?.role === 'admin';
+/** Usuário logado pede tarefas (todos os papéis). */
+const canRequest = () => MEMBER_ROLES.includes(state.me?.role);
+/** Cuida dos aparelhos e tutoriais (Área de Trabalho): funcionário (menos cargos só-anotação) e administrador. */
+const managesDevices = () => state.me?.role === 'admin' || (state.me?.role === 'func' && !logOnlyDevices(state.me));
 /** Membro ativo de uma empresa (senão, fica na tela de entrada/aprovação). */
 const isActiveMember = () => !!(state.me?.company && state.me.status === 'active' && state.company);
 const allTasks = () => Object.values(state.tasks);

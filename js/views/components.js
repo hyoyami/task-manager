@@ -202,7 +202,7 @@ const deviceStatusStyle = (d) => DEVICE_STATUS_STYLE[d.status] || DEVICE_STATUS_
 function deviceCard(d, own) {
   const st = deviceStatusStyle(d);
   // Alerta de manutenção periódica: só na Área de Trabalho.
-  const alerts = ui.tab === 'workstation' ? periodicAlerts(d) : [];
+  const alerts = ui.tab === 'workstation' || ui.tab === 'aparelhos' ? periodicAlerts(d) : [];
   const late = alerts.some((a) => a.late);
   return '<div class="device-card' + when(own, ' draggable') + when(alerts.length, ' has-alert') + when(late, ' late') + '" data-did="' + d.id + '">'
     + when(own, '<span class="dv-handle" title="Arrastar para organizar" aria-hidden="true">⠿</span>')

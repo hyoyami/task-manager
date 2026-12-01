@@ -691,6 +691,22 @@ async function markAbsentToday() {
   return { moved, pending: hit.length - moved };
 }
 
+/**
+ * Pendentes do usuário que chegaram de fora (ex.: periódicas criadas pelo administrador, ativadas no navegador de
+ * quem pediu) entram na agenda dele assim que a tarefa chega — só no navegador do próprio responsável.
+ */
+let schedulingOwnPending = false;
+async function scheduleOwnPending() {
+  if (schedulingOwnPending || !state.uid || !executes(state.me)) return;
+  if (!allTasks().some((t) => t.emp === state.uid && t.status === 'pendente' && t.dur && nextSlotFor(t, busyIntervals(state.uid, t.id)))) return;
+  schedulingOwnPending = true;
+  try {
+    await scheduleWaiting(state.uid);
+  } finally {
+    schedulingOwnPending = false;
+  }
+}
+
 /** Na virada da semana (e ao abrir o sistema), as pendentes do funcionário entram na agenda nova. */
 let lastWeekScheduled = null;
 async function scheduleNewWeek() {

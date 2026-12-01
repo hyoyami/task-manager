@@ -26,6 +26,7 @@ js/domain/                 regras de negócio, sem HTML:
                            tasks.js (criar/aceitar/iniciar/concluir/reagendar),
                            company.js (empresa, membros, convites, funções, categorias, problemas),
                            holidays.js (endereço pelo CEP e feriados da cidade),
+                           stock.js (estoque de materiais: saldo, mínimo, entradas e usos),
                            devices.js (aparelhos da empresa, tutoriais),
                            layout.js (ordem e grupos dos aparelhos),
                            auth.js (login, contas salvas, assinaturas onSnapshot)
@@ -108,6 +109,8 @@ já confirmadas, sem enviar e-mail, e para limpar tudo no final).
   `worked` (min feitos antes de pausar), `ot` (minutos de hora extra registrados).
   Manutenção periódica: `rec:{n, u:'d'|'m'|'y'}`; a próxima ocorrência nasce `programada` com `want` = data,
   `series` = id da primeira e `dur` herdada.
+- `stock/<id>` — `{company, name, unit, qty (saldo), min, by (quem cadastrou), created,
+  moves:[{t, k:'in'|'out', q, note, task?, dev?, by}]}` — material do estoque (aba Estoque).
 - `devices/<id>` — `{company, owner (quem cadastrou), name, ip, area, status:'Operacional|Inoperante|Em manutenção|Fora de uso',
   log[], created}`. Aparelho é **da empresa** (não tem responsável fixo).
 - `tasks`, `notifs`, `tutorials` também têm `company`.
@@ -120,6 +123,12 @@ já confirmadas, sem enviar e-mail, e para limpar tudo no final).
 
 ## Regras de negócio principais
 - Papéis: **admin** (criou a empresa; faz tudo de funcionário e de solicitante + aba Empresa), **func**, **sol**.
+  **Todos os papéis pedem e recebem tarefas** (`canRequest()`/`executes()` = qualquer membro com papel): todos têm o
+  "+" (Nova tarefa), agenda própria, aba Equipe, "Horário de trabalho e folgas" e podem ser escolhidos como responsável
+  ou assumir tarefa aberta (`claim_task` aceita sol; solicitante atende qualquer categoria). Os papéis continuam
+  valendo para o resto: Área de Trabalho/aparelhos e tutoriais = func/admin (`managesDevices()`, `managesDevice()`),
+  Configurações de trabalho = func, Empresa = admin; o solicitante vê a aba Aparelhos (leitura + anotação).
+  No banco, quem executa uma tarefa com aparelho pode atualizar o status/log dele (`devices_update`: req **ou** emp).
 - Conta nova → tela de entrada (`views/onboarding.js`): criar empresa (vira admin) ou pedir entrada escolhendo
   papel (fica `pending` até o admin aceitar). Link de convite (`?convite=`) entra direto com o papel do link.
 - Empresa recém-criada tem `setup:false`: o admin passa pela etapa **"Aparelhos da empresa"** (`viewCompanySetup()`)
@@ -135,6 +144,17 @@ já confirmadas, sem enviar e-mail, e para limpar tudo no final).
   RPC `delete_company` — apaga tarefas, aparelhos, tutoriais, convites e notificações da empresa; os membros
   ficam sem empresa (voltam à tela de entrada).
 - A aba de aparelhos do funcionário/admin chama-se **"Área de Trabalho"** (chave interna `workstation`).
+- **Cargos (funções) de fábrica**: TI e **Impressão** (`CARGO_PRESETS` em constants.js; `companyCargos()` sempre os
+  inclui, `builtin`, sem "Excluir"). Impressão = categoria Impressora, `devAccess:'log'` (sem Área de Trabalho nem
+  Configurações de trabalho: abas Agenda, Tarefas, Equipe, **Aparelhos** — só consultar/anotar no log — e **Estoque**;
+  `logOnlyDevices()`, `tabsFor(profile)`, regras de `VIEWS` por perfil) e `periodic` = "Reabastecer Tinta": no cartão do
+  cargo (aba Empresa) o admin escolhe intervalo, duração e responsável e `createCargoPeriodic()` grava o problema com
+  aviso periódico na categoria e cria, para cada impressora sem essa tarefa, uma periódica alta (`programada` para agora →
+  entra na agenda; `scheduleOwnPending()` encaixa no navegador do responsável quando chega).
+- **Estoque** (`viewStock()`, `hasStock()`: cargo com `stock` e o admin — admin pelo menu): materiais com saldo e mínimo
+  (alerta e notificação ao admin quando chega no mínimo), entradas, usos ligados ao aparelho/tarefa e histórico; ao
+  concluir uma tarefa, quem tem estoque informa o material usado (`#dn_mat`/`#dn_q`, confere o saldo antes). RLS: todos
+  leem; func/admin cadastram e movimentam; apaga quem cadastrou ou o admin.
 - Aba Empresa (admin): pedidos de entrada (contador na aba; aceitar com papel e função), membros (trocar papel
   sol/func e função, remover), links de convite, funções (quais categorias cada uma vê) e categorias/problemas.
 - Aparelhos são da empresa; funcionário vê/organiza só os das categorias da sua função (`canSeeCategory()`);
@@ -252,9 +272,9 @@ já confirmadas, sem enviar e-mail, e para limpar tudo no final).
 - Na aba Aparelhos do **solicitante**, os aparelhos de todos aparecem agrupados por categoria; ele só pode
   arrastar as categorias para reordenar (sem mover aparelhos nem desfazer grupos). A ordem é pessoal:
   `profiles/<id>.devCatOrder = [categoria…]` (`requesterCategoryOrder()` / `moveCategory()` em `js/domain/layout.js`).
-- Solicitante enxerga: agenda (de qualquer funcionário, **completa**: todas as tarefas agendadas/em andamento/
-  concluídas, de qualquer solicitante, e o painel "Em andamento" — só o funcionário mexe nela), Equipe, Aparelhos
-  (leitura + anotação no log). As abas Tarefas/Histórico continuam individuais (só as que a pessoa pediu/executa).
+- Qualquer pessoa enxerga a agenda de qualquer outra (seletor "Agenda de"), **completa**: todas as tarefas agendadas/em andamento/
+  concluídas, de qualquer solicitante, e o painel "Em andamento" — só o dono da agenda mexe nela. As abas
+  Tarefas/Histórico continuam individuais (as que a pessoa pediu ou executa).
 - Aba Tarefas › Ativas: as tarefas da pessoa + as abertas que ela pode assumir, com filtros **"Criada por"**
   (`ui.taskReq`, `#tf_r`) e **"Vinculada a"** (`ui.taskEmp`, `#tf_e`; `'__none'` = sem usuário vinculado). As sem
   usuário vinculado (abertas para a equipe) ficam no final, sob "Sem usuário vinculado".

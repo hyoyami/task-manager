@@ -47,6 +47,8 @@ function openCompleteTask(id) {
     + '<div class="muted">' + when(t.start, timeRange(t) + ' · ') + t.dur + ' min · de ' + esc(nameOf(t.req)) + '</div></div>'
     + '<label>' + (t.dev ? 'Relato da manutenção (vai para o log do aparelho)' : 'Resumo da tarefa — como foi a execução?') + '</label>'
     + '<textarea id="dn_t" rows="4" placeholder="Explique como foi a tarefa…"></textarea>'
+    + (hasStock() && materials().length ? '<label>Material usado (opcional — sai do estoque)</label>'
+      + stockUseFields('dn', { material: suggestedMaterial(t), withDev: false }) : '')
     + '<div class="row between mt-12"><button id="dn_no">Cancelar</button><button class="primary" id="dn_ok">Concluir</button></div>');
   ui.modal.doneTaskId = id;
   setTimeout(() => $('#dn_t')?.focus(), 50);
@@ -229,7 +231,7 @@ function openCategoryDelete(name) {
 function openTutorial(cat, prob) {
   ui.modal.tutorial = [cat, prob];
   const steps = tutorialSteps(cat, prob);
-  const editable = isEmployee();
+  const editable = managesDevices(); // tutoriais: funcionário e administrador (RLS)
   const stepCard = (x, i) => '<div class="card"><div class="row between nowrap"><b>Passo ' + (i + 1) + '</b>'
     + when(editable, '<span class="row nowrap gap-sm">'
       + '<button class="small" data-tmv="' + x.id + '|-1" aria-label="Subir passo">▲</button>'

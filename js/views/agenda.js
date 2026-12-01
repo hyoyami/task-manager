@@ -64,10 +64,9 @@ function dayTimeline(emp, day) {
 
 /** Garante funcionário e visão válidos para a agenda (qualquer data pode ser vista). */
 function normalizeAgenda() {
-  // Funcionário: só a própria agenda. Administrador: a própria por padrão, pode ver a de qualquer um.
-  if (state.me.role === 'func') ui.agendaEmp = state.uid;
-  else if (!ui.agendaEmp || !executes(state.profiles[ui.agendaEmp])) {
-    ui.agendaEmp = isAdmin() ? state.uid : employees()[0]?.id || null;
+  // Todos têm agenda própria (aberta por padrão) e podem ver a de qualquer pessoa da empresa.
+  if (!ui.agendaEmp || !executes(state.profiles[ui.agendaEmp])) {
+    ui.agendaEmp = executes(state.me) ? state.uid : employees()[0]?.id || null;
   }
   if (!AGENDA_VIEWS[ui.agendaView]) ui.agendaView = 'dia';
   ui.agendaDay = startOfDay(ui.agendaDay || Date.now());
@@ -227,8 +226,8 @@ function viewAgenda() {
   if (!emp) return emptyCard('Nenhum funcionário cadastrado ainda.');
   const canControl = emp === state.uid;
   let h = '';
-  if (state.me.role !== 'func') {
-    h += '<label>Funcionário</label><select id="selEmp" data-live>'
+  if (employees().length > 1) {
+    h += '<label>Agenda de</label><select id="selEmp" data-live>'
       + each(employees(), (e) => '<option value="' + e.id + '"' + when(e.id === emp, ' selected') + '>' + esc(e.name) + when(e.id === state.uid, ' (você)') + '</option>')
       + '</select>';
   }

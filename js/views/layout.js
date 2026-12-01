@@ -20,7 +20,7 @@ function navHtml() {
   const count = { empresa: state.joinRequests.length, tarefas: tasksToAccept().length };
   const badge = (key) => (count[key] ? '<span class="badge" aria-label="' + count[key] + (key === 'tarefas' ? ' para aceitar' : ' pedidos')
     + '">' + count[key] + '</span>' : '');
-  return each(tabsFor(state.me.role), ([key, label]) =>
+  return each(tabsFor(state.me), ([key, label]) =>
     '<button data-tab="' + key + '" class="' + when(ui.tab === key, 'on') + '">' + label + badge(key) + '</button>');
 }
 
@@ -34,7 +34,8 @@ function menuHtml() {
     + '<div class="menu-list">'
     + when(!active, item('onboarding', 'Entrar em uma empresa'))
     + when(active, item('tutoriais', 'Tutoriais')) + item('perfil', 'Configurações da conta')
-    + when(active && state.me.role === 'func', item('wcfg', 'Configurações de trabalho'))
+    + when(active && state.me.role === 'func' && !logOnlyDevices(), item('wcfg', 'Configurações de trabalho'))
+    + when(active && isAdmin(), item('estoque', 'Estoque'))
     + when(active && isEmployee(), item('folgas', 'Horário de trabalho e folgas'))
     + when(active && isAdmin(), item('empresa', 'Empresa: membros e convites'))
     + '<button class="menu-item" data-sw="1">Trocar de conta</button>';
