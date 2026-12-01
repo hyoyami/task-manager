@@ -163,12 +163,18 @@
       if (!t.pool) throw new Error('Esta tarefa não está aberta para a equipe.');
       if (t.emp) throw new Error('Outro funcionário já pegou esta tarefa.');
       if (t.status !== 'aguardando') throw new Error('Esta tarefa não está aberta para a equipe.');
-      if (me.role === 'func' && t.cat) {
+      if (['admin', 'func', 'sol'].indexOf(me.role) < 0) throw new Error('Só membros da empresa assumem tarefas.');
+      if (me.role !== 'admin') {
         var company = store['companies/' + t.company] || {};
-        var cargo = (company.cargos || {})[(me.ws || {}).cargo];
-        if (cargo && (cargo.cats || []).indexOf(t.cat) < 0) throw new Error('Esta tarefa não é da sua função.');
-      } else if (['admin', 'func', 'sol'].indexOf(me.role) < 0) {
-        throw new Error('Só membros da empresa assumem tarefas.');
+        var myCargo = (me.ws || {}).cargo;
+        var cargo = (company.cargos || {})[myCargo];
+        if (t.cargo) {
+          if (myCargo !== t.cargo) throw new Error('Esta tarefa é de outro cargo.');
+        } else {
+          var access = (cargo && cargo.devAccess) || (myCargo === 'impressao' ? 'log' : 'manage');
+          if (t.dev && access === 'log') throw new Error('Esta tarefa é de quem cuida dos aparelhos.');
+          if (t.cat && cargo && (cargo.cats || []).indexOf(t.cat) < 0) throw new Error('Esta tarefa não é da sua função.');
+        }
       }
       var hist = (t.hist || []).concat([{ t: Date.now(), x: 'Assumida por ' + (me.name || '—') }]);
       await docRef('tasks/' + args.task_id).update({ emp: currentAid, hist: hist });
@@ -177,8 +183,9 @@
       var invite = store['invites/' + args.code];
       if (!invite || !currentAid || !store['profiles/' + currentAid]) throw new Error('Convite inválido.');
       var profile = store['profiles/' + currentAid];
-      var patch = { company: invite.company, role: invite.role, status: 'active' };
-      if (invite.role === 'func') patch.ws = Object.assign({}, profile.ws || {}, { setup: false });
+      // Todo convidado vira membro; com cargo no convite, já entra nele (o antigo "sol" também vira membro).
+      var patch = { company: invite.company, role: 'func', status: 'active' };
+      patch.ws = Object.assign({}, profile.ws || {}, invite.cargo ? { cargo: invite.cargo, setup: true } : { setup: false });
       await docRef('profiles/' + currentAid).update(patch);
       return invite.company;
     },

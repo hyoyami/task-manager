@@ -61,8 +61,10 @@ async function createTasks(form) {
   const device = form.link?.dev ? state.devices[form.link.dev] : null;
   // Ninguém escolhido: uma única tarefa "aberta para a equipe" (pool), que o primeiro elegível assume.
   const targets = form.emps.length ? form.emps : [null];
+  const ids = [];
   for (const emp of targets) {
     const ref = newDoc('tasks');
+    ids.push(ref.id);
     const now = Date.now();
     const pool = emp === null;
     await ref.set({
@@ -76,21 +78,28 @@ async function createTasks(form) {
       emp,
       ...(pool ? { pool: true, cat: device ? device.area : (form.cat || null) } : {}),
       ...(form.rec ? { rec: form.rec } : {}),
+      ...(form.cargo ? { cargo: form.cargo } : {}),
+      ...(form.model ? { model: form.model } : {}),
+      kind: form.kind || (form.steps?.length ? 'etapas' : form.rec ? 'periodica' : 'comum'),
+      ...(form.steps?.length ? { steps: form.steps.map((n) => ({ n })) } : {}),
       req: state.uid,
-      status: 'aguardando',
+      // Periódica com a primeira data depois desta semana: fica programada (entra na agenda na semana da data).
+      status: form.rec && form.want >= currentWeek().e ? 'programada' : 'aguardando',
       created: now,
       want: form.want || 0,
       start: null,
       initial: null,
       hist: [{ t: now, x: 'Tarefa criada' },
-        { t: now, x: pool ? 'Aberta para a equipe' + (device || form.cat ? ' (' + (device ? device.area : form.cat) + ')' : '') : 'Enviada ao funcionário para aceite' },
-        ...(form.rec ? [{ t: now, x: 'Manutenção periódica: ' + recurrenceLabel(form.rec) }] : [])],
+        { t: now, x: pool ? 'Aberta para a equipe' + (form.cargo ? ' (cargo ' + (companyCargos()[form.cargo]?.n || form.cargo) + ')'
+          : device || form.cat ? ' (' + (device ? device.area : form.cat) + ')' : '') : 'Enviada ao funcionário para aceite' },
+        ...(form.rec ? [{ t: now, x: (device ? 'Manutenção periódica: ' : 'Tarefa periódica: ') + recurrenceLabel(form.rec)
+          + (form.want >= currentWeek().e ? ' — primeira em ' + new Date(form.want).toLocaleDateString('pt-BR') : '') }] : []),
+        ...(form.steps?.length ? [{ t: now, x: 'Por etapas: ' + form.steps.map((n, i) => (i + 1) + '. ' + n).join(' · ') }] : [])],
       ...(device ? { devPrev: device.status || 'Operacional' } : {}),
     });
     const kind = 'Nova tarefa ' + PRIORITY_LABEL[form.prio].toLowerCase();
     if (pool) {
-      const cat = device ? device.area : form.cat;
-      employees().filter((p) => canTakeCategory(p, cat))
+      taskAudience({ cargo: form.cargo || null, dev: !!device, area: device ? device.area : form.cat })
         .forEach((p) => notify(p.id, kind + ' aberta para a equipe: ' + quote(form)));
     } else {
       notify(emp, kind + ' para aceitar: ' + quote(form));
@@ -100,13 +109,13 @@ async function createTasks(form) {
   if (device && !form.rec) {
     // Fica inoperante até o funcionário iniciar (se já houver outra em execução, segue em manutenção).
     const started = allTasks().some((o) => o.dev === device.id && STARTED.includes(o.status));
-    await setDeviceStatus(device.id, started ? MAINTENANCE : INOPERATIVE, 'tarefa ' + quote(form) + ' aberta por ' + nameOf(state.uid));
+    await setDeviceStatus(device.id, started ? MAINTENANCE : INOPERATIVE, 'tarefa ' + quote(form) + ' aberta por ' + nameOf(state.uid), ids);
   }
 }
 
 // ---------- Status do aparelho vinculado ----------
 // Aberta (aguardando/pendente/agendada) → Inoperante; iniciada (andamento/pausada) → Em manutenção;
-// encerrada → Operacional (concluída) ou status anterior (cancelada/recusada).
+// concluída → Operacional; cancelada/recusada → os registros dela saem do log e o aparelho volta a Operacional.
 const INOPERATIVE = 'Inoperante';
 const MAINTENANCE = 'Em manutenção';
 /** Status que o sistema muda sozinho; os demais só mudam à mão ou ao abrir/iniciar uma tarefa. */
@@ -131,37 +140,60 @@ async function markDeviceStarted(t) {
     state.tasks[t.id] = { ...state.tasks[t.id], devPrev: d.status || 'Operacional' };
     await doc('tasks/' + t.id).update({ devPrev: d.status || 'Operacional' });
   }
-  await setDeviceStatus(t.dev, MAINTENANCE, 'tarefa ' + quote(t) + ' iniciada por ' + nameOf(t.emp));
+  await setDeviceStatus(t.dev, MAINTENANCE, 'tarefa ' + quote(t) + ' iniciada por ' + nameOf(t.emp), [t.id]);
 }
 
 /** Muda o status do aparelho (se for diferente) e registra no log. */
-async function setDeviceStatus(id, status, reason) {
+async function setDeviceStatus(id, status, reason, taskIds = null) {
   const d = state.devices[id];
-  if (!d || d.status === status) return;
-  await addDeviceLog(id, 'Status: ' + (d.status || 'Operacional') + ' → ' + status + ' (' + reason + ')', { status });
+  if (!d || d.status === status || isRetired(d)) return;
+  await addDeviceLog(id, 'Status: ' + (d.status || 'Operacional') + ' → ' + status + ' (' + reason + ')', { status }, taskIds);
 }
 
 /**
  * Ao encerrar uma tarefa de manutenção (se o status ainda for automático):
  * - com outras tarefas abertas para o aparelho, segue o que elas pedem;
- * - sem nenhuma, volta para Operacional (concluída) ou para o status anterior (cancelada/recusada).
+ * - sem nenhuma, volta para Operacional.
+ * Cancelada/recusada: além disso, os registros que ela gerou saem do log (ver forgetTaskOnDevice).
  * Um status mudado manualmente (ex.: "Fora de uso") é respeitado.
  */
 async function releaseDevice(t, action) {
+  if (action !== 'concluir') return forgetTaskOnDevice(t);
   const d = state.devices[t.dev];
   if (!d || !AUTO_DEVICE_STATUSES.includes(d.status)) return;
   const pending = statusFromOpenTasks(t.dev);
   if (pending) return setDeviceStatus(t.dev, pending, 'outra tarefa aberta para o aparelho');
-  const back = action === 'concluir' ? 'Operacional' : (t.devPrev || 'Operacional');
-  await setDeviceStatus(t.dev, back, action === 'concluir' ? 'manutenção concluída' : 'tarefa ' + quote(t) + ' ' + (action === 'recusar' ? 'recusada' : 'cancelada'));
+  await setDeviceStatus(t.dev, 'Operacional', 'manutenção concluída');
+}
+
+/**
+ * Tarefa cancelada/recusada: apaga do log do aparelho os registros que ela gerou (marcados com `tasks`; nos antigos,
+ * as linhas de status que citam a tarefa) e o aparelho volta a Operacional — ou ao que as outras tarefas abertas pedem.
+ * Registro de várias tarefas (pedido enviado a mais de uma pessoa) só sai quando nenhuma delas segue aberta.
+ */
+async function forgetTaskOnDevice(t) {
+  const d = state.devices[t.dev];
+  if (!d) return;
+  const stillOpen = (id) => id !== t.id && state.tasks[id] && !FINISHED.includes(state.tasks[id].status);
+  const legacy = (h) => /^Status: /.test(h.x || '') && (h.x || '').includes('tarefa ' + quote(t)) && h.t >= (t.created || 0) - 1000;
+  const fromTask = (h) => (h.tasks ? h.tasks.includes(t.id) && !h.tasks.some(stillOpen) : legacy(h));
+  const old = d.log || [];
+  const log = old.filter((h) => !fromTask(h));
+  const patch = log.length !== old.length ? { log } : {};
+  if (!isRetired(d) && AUTO_DEVICE_STATUSES.includes(d.status)) {
+    const next = statusFromOpenTasks(t.dev) || 'Operacional';
+    if (next !== d.status) patch.status = next;
+  }
+  if (!Object.keys(patch).length) return;
+  const updated = { ...d, ...patch };
+  state.devices[t.dev] = updated;
+  if (state.myDevices[t.dev]) state.myDevices[t.dev] = updated;
+  await doc('devices/' + t.dev).update(patch);
 }
 
 // ---------- Tarefas abertas para a equipe ----------
-/** A pessoa atende tarefas da categoria? Admin: todas; funcionário: as da função; sem categoria: qualquer um. */
-const canTakeCategory = (profile, cat) => executes(profile) && (!cat || canSeeCategory(profile, cat));
-
 /** Tarefa aberta que o usuário logado pode assumir. */
-const canTakeTask = (t) => !!t.pool && !t.emp && t.status === 'aguardando' && canTakeCategory(state.me, t.cat);
+const canTakeTask = (t) => !!t.pool && !t.emp && t.status === 'aguardando' && canReceive(state.me, taskAudienceSpec(t));
 
 /** Abertas visíveis ao usuário logado. */
 const openTasksForMe = () => allTasks().filter(canTakeTask);
@@ -379,6 +411,7 @@ async function taskAction(id, action, summary) {
   if (action === 'iniciar' && t.start && t.start > Date.now() + MIN) return startEarly(t);
   if (action === 'aceitar') return acceptTask(t);
   if (action === 'pausar') return pauseTask(t);
+  if (action === 'etapa') return completeStep(t);
   if (action === 'retomar') return resumeTask(t);
 
   const tr = TRANSITIONS[action];
@@ -404,6 +437,8 @@ async function taskAction(id, action, summary) {
         note = ' antes do previsto (' + elapsed + ' de ' + t.dur + ' min)';
       }
     }
+    // Por etapas: concluir a tarefa conclui a última etapa.
+    if (t.steps?.length) patch.steps = t.steps.map((s) => (s.done ? s : { ...s, done: Date.now(), by: state.uid }));
     const ot = overtimePatch(t);
     Object.assign(patch, ot.patch);
     note += ot.note;
@@ -759,8 +794,10 @@ async function scheduleNextOccurrence(t) {
   const now = Date.now();
   const due = addRecurrence(now, t.rec);
   const ref = newDoc('tasks');
-  const keep = ['company', 'title', 'desc', 'dev', 'devName', 'devArea', 'devIp', 'tipo', 'preset', 'pool', 'cat', 'req', 'emp', 'rec'];
+  const keep = ['company', 'title', 'desc', 'dev', 'devName', 'devArea', 'devIp', 'tipo', 'preset', 'pool', 'cat', 'req', 'emp', 'rec',
+    'cargo', 'model', 'kind'];
   const next = Object.fromEntries(keep.filter((k) => t[k] !== undefined).map((k) => [k, t[k]]));
+  if (t.steps?.length) next.steps = t.steps.map((s) => ({ n: s.n })); // etapas recomeçam
   await ref.set({
     ...next,
     id: ref.id,
@@ -775,8 +812,8 @@ async function scheduleNextOccurrence(t) {
     hist: [{ t: now, x: 'Manutenção periódica (' + recurrenceLabel(t.rec) + '): próxima ocorrência programada para '
       + new Date(due).toLocaleDateString('pt-BR') }],
   });
-  if (t.dev) await addDeviceLog(t.dev, 'Manutenção periódica ' + quote(t) + ': próxima em ' + new Date(due).toLocaleDateString('pt-BR'));
-  notify(t.req, 'Manutenção periódica ' + quote(t) + ' concluída; próxima em ' + new Date(due).toLocaleDateString('pt-BR'));
+  if (t.dev) await addDeviceLog(t.dev, 'Manutenção periódica ' + quote(t) + ': próxima em ' + new Date(due).toLocaleDateString('pt-BR'), {}, [ref.id]);
+  notify(t.req, (t.dev ? 'Manutenção' : 'Tarefa') + ' periódica ' + quote(t) + ' concluída; próxima em ' + new Date(due).toLocaleDateString('pt-BR'));
   await activateDueTasks();
 }
 
@@ -795,10 +832,14 @@ async function activateDueTasks() {
   activatingDue = true;
   try {
     for (const t of due) {
+      if (t.dev && isRetired(state.devices[t.dev])) {
+        await commitTask(t.id, { status: 'cancelada' }, 'Aparelho ' + state.devices[t.dev].status.toLowerCase() + ': manutenção periódica encerrada');
+        continue;
+      }
       const ready = t.emp && t.dur;
       await commitTask(t.id, { status: ready ? 'pendente' : 'aguardando' },
-        'Chegou a semana da manutenção periódica (' + new Date(t.want).toLocaleDateString('pt-BR') + ')');
-      notify(t.emp, 'Manutenção periódica ' + quote(t) + ' entrou na agenda desta semana');
+        'Chegou a semana da ' + (t.dev ? 'manutenção' : 'tarefa') + ' periódica (' + new Date(t.want).toLocaleDateString('pt-BR') + ')');
+      notify(t.emp, (t.dev ? 'Manutenção' : 'Tarefa') + ' periódica ' + quote(t) + ' entrou na agenda desta semana');
     }
     if (due.some((t) => t.emp === state.uid)) await scheduleWaiting(state.uid);
   } finally {

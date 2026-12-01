@@ -33,6 +33,16 @@ DESKTOP = {"width": 1280, "height": 820}
 PHONE = {"width": 390, "height": 844}
 
 
+
+def pick_emp(pg, uid):
+    """Nova tarefa: escolhe o cargo da pessoa (tarefa escrita na hora exige o cargo) e marca quem vai fazer."""
+    sel = f'.f_e[value="{uid}"]'
+    if pg.locator(sel).count() == 0 and pg.locator("#f_cg").count():
+        cargo = pg.evaluate(f"state.profiles['{uid}']?.ws?.cargo || Object.keys(companyCargos())[0]")
+        pg.select_option("#f_cg", cargo)
+        pg.wait_for_selector(sel, state="attached")
+    pg.check(sel)
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as p:
@@ -66,14 +76,15 @@ def main():
             ("Raspberry Pi", "Painel de Senhas", "192.168.0.41"),
         ])
         devs = pg.evaluate("Object.fromEntries(Object.values(state.devices).map(d => [d.name, d.id]))")
-        func_link, sol_link = r.invite("func"), r.invite("sol")
+        func_link, sol_link, imp_link = r.invite("func"), r.invite("sol"), r.invite("impressao")
         r.logout()
         pg.goto(func_link)
-        r.signup("Rafael Lima", "rafael@exemplo.com")
+        r.signup("Rafael Lima", "rafael@exemplo.com")  # convite do cargo Manutenção: já entra no cargo
         rafael = pg.evaluate("state.uid")
-        r.tab("workstation")
-        pg.select_option("#w_c", "ti")  # primeira vez: escolhe a função
-        r.click("#w_save")
+        r.logout()
+        pg.goto(imp_link)
+        r.signup("Joana Prado", "joana@exemplo.com")  # cargo Impressão (Aparelhos para anotar + Estoque)
+        joana = pg.evaluate("state.uid")
         r.logout()
         pg.goto(sol_link)
         r.signup("Carlos Mendes", "carlos@exemplo.com")
@@ -90,7 +101,7 @@ def main():
             pg.fill("#f_d", desc)
             pg.select_option("#f_p", prio)
             if to:
-                pg.check(f'.f_e[value="{to}"]')
+                pick_emp(pg, to)
             r.click("#f_go")
 
         ask(None, "Papel preso na bandeja 2", "alta", "HP Recepção", "Encravamento")
@@ -171,7 +182,81 @@ def main():
         r.login("marina@exemplo.com")
         r.tab("empresa")
         snap("empresa", full=False)
-        # Tema escuro.
+        # Configurar tarefas: modelos por cargo (por etapas e periódica).
+        r.menu("tmodels")
+        for name, cargo, kind, extra in [
+            ("Correção de prova", "impressao", "etapas",
+             "Desempacotar as provas e cortar as bordas\nEscanear as provas\nSubir o escaneamento no sistema\nVerificar e corrigir os logs"),
+            ("Backup do servidor", "ti", "periodica", "7"),
+        ]:
+            pg.fill("#tm_n", name)
+            pg.select_option("#tm_c", cargo)
+            pg.select_option("#tm_k", kind)
+            if kind == "etapas":
+                pg.fill("#tm_s", extra)
+            else:
+                pg.fill("#tm_rn", extra)
+                pg.select_option("#tm_ru", "d")
+                pg.select_option("#tm_p", "alta")
+            r.click("#tm_save")
+        snap("configurar-tarefas", full=True)
+        # Tarefa pelo modelo por etapas, para a Joana (só a Impressão e o admin podem receber).
+        prova = pg.evaluate("taskModels().find(m => m.n === 'Correção de prova').id")
+        r.click("#nfab")
+        pg.select_option("#f_mod", prova)
+        r.wait()
+        pg.check(f'.f_e[value="{joana}"]')
+        snap("nova-tarefa-etapas", "#mdb")
+        r.click("#f_go")
+        r.logout()
+
+        # Joana (Impressão): executa a tarefa por etapas e controla o estoque.
+        r.login("joana@exemplo.com")
+        tid = task_id("Correção de prova")
+        r.tab("tarefas")
+        pg.select_option(f'.dsel[data-i="{tid}"]', "90")
+        r.wait(150)
+        r.click(f'[data-a="aceitar"][data-i="{tid}"]')
+        r.tab("agenda")
+        r.click(f'[data-a="iniciar"][data-i="{tid}"]')
+        at(9, 20)
+        r.click(f'.agenda-side [data-a="etapa"][data-i="{tid}"]')
+        at(9, 40)
+        r.tab("agenda")
+        snap("tarefa-etapas")
+        r.tab("estoque")
+        for name, q, unit, mn in [("Tinta preta", "20", "L", "4"), ("Tinta ciano", "1", "L", "2"), ("Papel A4", "1500", "folha", "500"),
+                                  ("Cartucho HP 664", "6", "cartucho", "2")]:
+            pg.fill("#st_n", name)
+            pg.fill("#st_q", q)
+            pg.select_option("#st_u", unit)
+            pg.fill("#st_m", mn)
+            r.click("#st_add")
+        # Histórico de uso dos últimos 30 dias (gravado direto, como se tivesse acontecido).
+        pg.evaluate("""(async () => {
+          const day = 24 * 60 * 60 * 1000, now = Date.now();
+          const plan = { 'Tinta preta': [60, 20, [[27, 4], [22, 6], [17, 5], [12, 7], [8, 6], [5, 5], [2, 4], [1, 3]]],
+                         'Tinta ciano': [20, 1, [[26, 2], [19, 3], [13, 4], [7, 3], [3, 4], [1, 3]]],
+                         'Papel A4': [5000, 3200, [[28, 200], [24, 350], [20, 180], [15, 300], [11, 260], [6, 220], [3, 150], [1, 140]]],
+                         'Cartucho HP 664': [10, 6, [[21, 1], [9, 2], [2, 1]]] };
+          for (const m of Object.values(state.stock)) {
+            const [start, end, outs] = plan[m.name];
+            const moves = [{ t: now - 29 * day, k: 'in', q: start, by: state.uid, note: 'Saldo inicial' }];
+            let qty = start;
+            for (const [ago, q] of outs) { moves.push({ t: now - ago * day, k: 'out', q, by: state.uid }); qty -= q; }
+            if (qty !== end) moves.push({ t: now - 2 * 3600e3, k: qty > end ? 'out' : 'in', q: Math.abs(qty - end), by: state.uid,
+                                          note: qty > end ? '' : 'Compra do fornecedor' });
+            await doc('stock/' + m.id).update({ moves, qty: end, created: now - 29 * day });
+            state.stock[m.id] = { ...m, moves, qty: end, created: now - 29 * day };
+          }
+        })()""")
+        r.tab("agenda")
+        r.tab("estoque")
+        snap("estoque", full=True)
+        r.logout()
+
+        # Tema escuro (administradora vendo a agenda do Rafael).
+        r.login("marina@exemplo.com")
         r.menu("perfil")
         r.click('[data-th="dark"]')
         r.tab("agenda")

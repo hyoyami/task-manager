@@ -97,6 +97,10 @@ create index if not exists tasks_emp_idx         on public.tasks (emp);
 create index if not exists tasks_req_idx         on public.tasks (req);
 create index if not exists tasks_dev_idx         on public.tasks (dev);
 create index if not exists devices_company_idx   on public.devices (company);
+-- MAC: identifica o aparelho (nome e IP são a posição na prateleira e podem ser reaproveitados depois de desativar).
+-- Único na empresa, inclusive entre desativados/desmontados.
+alter table public.devices   add column if not exists mac text generated always as (upper(nullif(data->>'mac', ''))) stored;
+create unique index if not exists devices_company_mac_key on public.devices (company, mac) where mac is not null;
 create index if not exists notifs_to_idx         on public.notifs (to_user);
 create index if not exists tutorials_company_idx on public.tutorials (company);
 create index if not exists invites_company_idx   on public.invites (company);
@@ -159,17 +163,20 @@ declare
   me text := auth.uid()::text;
   inv_company text;
   inv_role text;
+  inv_cargo text;
 begin
   if me is null then raise exception 'Faça login para usar o convite.'; end if;
-  select data->>'company', data->>'role' into inv_company, inv_role from public.invites where id = code;
+  select data->>'company', data->>'role', data->>'cargo' into inv_company, inv_role, inv_cargo from public.invites where id = code;
   if inv_company is null then raise exception 'Convite inválido ou expirado.'; end if;
-  if inv_role not in ('sol', 'func') then raise exception 'Convite inválido.'; end if;
+  if inv_role not in ('sol', 'func') then raise exception 'Convite inválido.'; end if;  -- 'sol' = convite antigo
   if exists (select 1 from public.profiles where id = me and status = 'active' and company is not null) then
     raise exception 'Você já participa de uma empresa.';
   end if;
   perform set_config('tm.bypass', 'on', true);
   update public.profiles
-     set data = data || jsonb_build_object('company', inv_company, 'role', inv_role, 'status', 'active')
+     set data = data || jsonb_build_object('company', inv_company, 'role', 'func', 'status', 'active',
+       'ws', coalesce(data->'ws', '{}'::jsonb) || case when inv_cargo is not null
+         then jsonb_build_object('cargo', inv_cargo, 'setup', true) else jsonb_build_object('setup', false) end)
    where id = me;
   perform set_config('tm.bypass', 'off', true);
   return inv_company;
@@ -210,7 +217,7 @@ begin
     if public.is_company_admin(old_company)
        and (new_company is null or new_company = old_company)
        and coalesce(old_role, '') <> 'admin'
-       and coalesce(new_role, '') in ('', 'sol', 'func')
+       and coalesce(new_role, '') in ('', 'func')
        and coalesce(new_status, '') in ('', 'pending', 'active') then
       return new;
     end if;
@@ -221,7 +228,7 @@ begin
   if new_company is not null and new_role = 'admin' and new_status = 'active' and public.is_company_admin(new_company) then
     return new;  -- acabou de criar a empresa
   end if;
-  if new_company is not null and new_status = 'pending' and new_role in ('sol', 'func')
+  if new_company is not null and new_status = 'pending' and new_role = 'func'
      and coalesce(old_status, '') <> 'active' then
     return new;  -- pedido de entrada
   end if;
@@ -245,7 +252,8 @@ begin
   if new.data->>'name' is distinct from old.data->>'name'
      or new.data->>'admin' is distinct from old.data->>'admin'
      or new.data->'created' is distinct from old.data->'created'
-     or new.data->'addr' is distinct from old.data->'addr' then
+     or new.data->'addr' is distinct from old.data->'addr'
+     or new.data->'taskModels' is distinct from old.data->'taskModels' then
     raise exception 'Só o administrador altera os dados da empresa.';
   end if;
   -- …e as funções só podem ganhar categorias (a nova categoria vale para todas), nunca perder ou mudar.
@@ -316,6 +324,15 @@ end $$;
 revoke all on function public.add_device_log(text, text) from public, anon;
 grant execute on function public.add_device_log(text, text) to authenticated;
 
+-- Papéis: só administrador e membro ('func'). O antigo "solicitante" ('sol') vira membro (escolhe o cargo ao entrar).
+do $$
+begin
+  perform set_config('tm.bypass', 'on', true);
+  update public.profiles set data = data || '{"role":"func"}'::jsonb where data->>'role' = 'sol';
+  update public.invites  set data = data || '{"role":"func"}'::jsonb where data->>'role' = 'sol';
+  perform set_config('tm.bypass', 'off', true);
+end $$;
+
 -- Nome de usuário livre? (usado no cadastro, antes de existir sessão)
 create or replace function public.username_available(uname text) returns boolean
 language sql stable security definer set search_path = public as $$
@@ -337,6 +354,8 @@ declare
   p public.profiles%rowtype;
   cargo jsonb;
   cat text;
+  my_cargo text;
+  t_cargo text;
 begin
   if me is null then raise exception 'Faça login.'; end if;
   select * into t from public.tasks where id = task_id for update;
@@ -348,15 +367,26 @@ begin
   if t.status <> 'aguardando' then raise exception 'Esta tarefa não está aberta para a equipe.'; end if;
 
   select * into p from public.profiles where id = me and status = 'active';
-  cat := t.data->>'cat';
-  if p.role = 'func' and cat is not null then
-    -- Mesma regra do app (canSeeCategory): sem função definida vê tudo; com função, só as categorias dela.
-    select c.data->'cargos'->(p.data->'ws'->>'cargo') into cargo from public.companies c where c.id = t.company;
-    if cargo is not null and not coalesce((cargo->'cats') ? cat, false) then
-      raise exception 'Esta tarefa não é da sua função.';
-    end if;
-  elsif p.role is null or p.role not in ('admin', 'func', 'sol') then
+  if p.role is null or p.role not in ('admin', 'func', 'sol') then
     raise exception 'Só membros da empresa assumem tarefas.';
+  end if;
+  -- Mesma regra do app (canReceive): o administrador assume qualquer uma; o membro, só as do seu cargo.
+  if p.role <> 'admin' then
+    cat := t.data->>'cat';
+    t_cargo := t.data->>'cargo';
+    my_cargo := p.data->'ws'->>'cargo';
+    select c.data->'cargos'->my_cargo into cargo from public.companies c where c.id = t.company;
+    if t_cargo is not null then
+      if my_cargo is distinct from t_cargo then raise exception 'Esta tarefa é de outro cargo.'; end if;
+    else
+      -- Pedido de manutenção (com aparelho): só cargos que cuidam dos aparelhos (a Impressão só consulta/anota).
+      if t.data->>'dev' is not null and coalesce(cargo->>'devAccess', case when my_cargo = 'impressao' then 'log' else 'manage' end) = 'log' then
+        raise exception 'Esta tarefa é de quem cuida dos aparelhos.';
+      end if;
+      if cat is not null and cargo is not null and not coalesce((cargo->'cats') ? cat, false) then
+        raise exception 'Esta tarefa não é da sua função.';
+      end if;
+    end if;
   end if;
 
   update public.tasks
@@ -576,6 +606,7 @@ select d.id,
        d.data->>'name'  as nome,
        d.data->>'area'  as categoria,
        d.data->>'ip'    as ip,
+       d.mac,
        d.status,
        p.name           as cadastrado_por,
        jsonb_array_length(coalesce(d.data->'log', '[]'::jsonb)) as registros_log

@@ -1,7 +1,7 @@
 # TASK MANAGER — Agenda Inteligente de Tarefas
 
-Sistema web (mobile-first, funciona no PC), **multiempresa**, para distribuir tarefas entre
-**solicitantes (Usuário Y)** e **funcionários (Usuário X)**, com um **administrador** por empresa,
+Sistema web (mobile-first, funciona no PC), **multiempresa**, para distribuir tarefas entre os **membros** da empresa
+(todos pedem e recebem tarefas; cada um tem um **cargo**), com um **administrador** por empresa,
 agenda automática, aparelhos (Área de Trabalho), logs e tutoriais.
 Idioma da interface e dos textos: **português do Brasil**. Responda ao usuário em português.
 
@@ -91,10 +91,12 @@ já confirmadas, sem enviar e-mail, e para limpar tudo no final).
 - `companies/<id>` — `{name, admin(uid), created, cats:[{name,icon}] (criadas), hidden:[] (de fábrica excluídas),
   probs:{categoria:[problema]}, probRec:{categoria:{problema:{n,u}}} (aviso periódico padrão do problema),
   cargos:{chave:{n, cats:[categoria]}}}` (funções e as categorias que cada uma vê),
+  `taskModels:{id:{n, desc, cargo, kind:'comum'|'etapas'|'periodica', steps:[nome], rec:{n,u}, prio}}` (modelos de tarefa
+  do admin, aba "Configurar tarefas"; `guard_company` só deixa o admin mudar),
   `addr:{cep,rua,num,comp,bairro,cidade,uf,ibge}`, `holidays:{ibge, at, years:{AAAA:[{d:'AAAA-MM-DD', n, t:'N'|'E'|'M'|'F', est?}]}}`.
-- `invites/<código>` — `{company, role:'sol'|'func', by, created}`. Link: `?convite=<código>` (entra direto, ativo).
+- `invites/<código>` — `{company, role:'func', cargo, by, created}`. Link: `?convite=<código>` (entra direto, ativo, no cargo).
 - `cred/<id>` — só no modo local: `{salt, hash, aid}` credenciais (PBKDF2 no navegador). `id` = hash do e-mail.
-- `profiles/<aid>` — `{name, role:'admin'|'func'|'sol', company, status:'pending'|'active', requestedAt, email, ck,
+- `profiles/<aid>` — `{name, role:'admin'|'func' (membro), company, status:'pending'|'active', requestedAt, email, ck,
   theme, seen, start,end,bs,be (jornada),
   off:[{s,e,note, brk?, part?}] (folgas pontuais; brk = intervalo, part = ausência parcial), wk:[0..6] (folga semanal),
   noBreak (sem almoço fixo), extra:[{s,e,note}] (horas extras programadas), ws:{cargo,setup,layout}}`.
@@ -104,15 +106,19 @@ já confirmadas, sem enviar e-mail, e para limpar tudo no final).
   Categorias e problemas ficavam no perfil (`ws.cats/hidden/probs/areas`); agora ficam na empresa.
 - `tasks/<id>` — `{title,desc,prio:'alta|neutra|baixa',dur,emp,req,status,start,initial,hist[],summary,
   dev,devName,devArea,devIp,devPrev,preset,tipo:'manutencao', pool, cat}`. `devPrev` = status do aparelho antes da tarefa.
-  Tarefa aberta para a equipe: `pool:true`, `emp:null`, `cat` = categoria (do aparelho ou escolhida; `null` = geral).
+  Tarefa aberta para a equipe: `pool:true`, `emp:null`, `cat` = categoria do aparelho.
+  `cargo` = cargo de destino (modelo ou escolhido na hora; também "Reabastecer Tinta"), `model` = id do modelo,
+  `kind:'comum'|'etapas'|'periodica'`, `steps:[{n, done?, by?}]` (por etapas). Periódica pode ter `want` = primeira data.
   Status: `aguardando` → `pendente`/`agendada` → `andamento` ⇄ `pausada` → `concluida` | `cancelada`.
   `worked` (min feitos antes de pausar), `ot` (minutos de hora extra registrados).
   Manutenção periódica: `rec:{n, u:'d'|'m'|'y'}`; a próxima ocorrência nasce `programada` com `want` = data,
   `series` = id da primeira e `dur` herdada.
 - `stock/<id>` — `{company, name, unit, qty (saldo), min, by (quem cadastrou), created,
   moves:[{t, k:'in'|'out', q, note, task?, dev?, by}]}` — material do estoque (aba Estoque).
-- `devices/<id>` — `{company, owner (quem cadastrou), name, ip, area, status:'Operacional|Inoperante|Em manutenção|Fora de uso',
-  log[], created}`. Aparelho é **da empresa** (não tem responsável fixo).
+- `devices/<id>` — `{company, owner (quem cadastrou), name, ip, mac, area,
+  status:'Operacional|Inoperante|Em manutenção|Fora de uso|Desativado|Desmontado', retiredAt, log[], created}`.
+  Aparelho é **da empresa** (não tem responsável fixo). `mac` (`AA:BB:CC:DD:EE:FF`) é o identificador: único na empresa
+  (coluna gerada + índice `devices_company_mac_key`), inclusive entre desativados/desmontados.
 - `tasks`, `notifs`, `tutorials` também têm `company`.
 - `notifs/<id>` — `{to,txt,at}`.
 - `tutorials/<id>` — um documento por passo: `{cat,prob,order,img(dataURL),txt,by}`.
@@ -122,15 +128,22 @@ já confirmadas, sem enviar e-mail, e para limpar tudo no final).
 **Não renomeie campos nem chaves**: os dados já gravados nos navegadores dependem deles.
 
 ## Regras de negócio principais
-- Papéis: **admin** (criou a empresa; faz tudo de funcionário e de solicitante + aba Empresa), **func**, **sol**.
-  **Todos os papéis pedem e recebem tarefas** (`canRequest()`/`executes()` = qualquer membro com papel): todos têm o
-  "+" (Nova tarefa), agenda própria, aba Equipe, "Horário de trabalho e folgas" e podem ser escolhidos como responsável
-  ou assumir tarefa aberta (`claim_task` aceita sol; solicitante atende qualquer categoria). Os papéis continuam
-  valendo para o resto: Área de Trabalho/aparelhos e tutoriais = func/admin (`managesDevices()`, `managesDevice()`),
-  Configurações de trabalho = func, Empresa = admin; o solicitante vê a aba Aparelhos (leitura + anotação).
+- Papéis: só **admin** (criou a empresa; aba Empresa; vê todas as categorias) e **membro** (`role:'func'`). Não existe
+  mais "solicitante": o antigo `role:'sol'` foi migrado para `func` (`isMember()` ainda aceita 'sol' por segurança).
+  **Todo membro tem um cargo** (`profiles.ws.cargo`; sem cargo válido → tela "escolha o seu cargo", `needsCargo()` /
+  `viewChooseCargo()`, antes das abas). **Todos pedem e recebem tarefas** (`canRequest()`/`executes()`): "+", agenda
+  própria, aba Equipe, "Horário de trabalho e folgas", responsável/assumir tarefa aberta. O **cargo** define o resto
+  (`cargoOf()`, `cargoName()`): categorias que atende (`canSeeCategory()`), `devAccess` — `'manage'` = Área de
+  Trabalho + Configurações de trabalho + tutoriais (`managesDevice(s)()`) ou `'log'` = aba Aparelhos só para
+  consultar/anotar (`logOnlyDevices()`) — e `stock` = aba Estoque (`hasStock()`). Abas por perfil: `tabsFor(profile)`.
+  Cargos de fábrica: **Manutenção** (chave `ti`, o antigo "TI"; nome antigo gravado é trocado na leitura) e **Impressão**;
+  cargos criados pelo admin (aba Empresa → Cargos) entram na mesma lista, por padrão cuidam dos aparelhos das suas
+  categorias e sem estoque; o admin marca/desmarca "Cuida dos aparelhos" e "Aba Estoque" no cartão (`setCargoPermission()`).
+  **Convite por cargo** (`invites.cargo`; `join_with_invite` põe o cargo); **pedido de entrada** sem papel — o admin
+  escolhe o cargo ao aceitar (obrigatório); em Membros, só o seletor de cargo.
   No banco, quem executa uma tarefa com aparelho pode atualizar o status/log dele (`devices_update`: req **ou** emp).
-- Conta nova → tela de entrada (`views/onboarding.js`): criar empresa (vira admin) ou pedir entrada escolhendo
-  papel (fica `pending` até o admin aceitar). Link de convite (`?convite=`) entra direto com o papel do link.
+- Conta nova → tela de entrada (`views/onboarding.js`): criar empresa (vira admin) ou pedir entrada (fica `pending`
+  até o admin aceitar escolhendo o cargo). Link de convite (`?convite=`) entra direto, já no cargo do link.
 - Empresa recém-criada tem `setup:false`: o admin passa pela etapa **"Aparelhos da empresa"** (`viewCompanySetup()`)
   antes das abas — cadastra aparelhos (ou marca "cadastrar depois") e conclui (`setup:true`). Empresas sem o
   campo são consideradas prontas.
@@ -151,6 +164,12 @@ já confirmadas, sem enviar e-mail, e para limpar tudo no final).
   cargo (aba Empresa) o admin escolhe intervalo, duração e responsável e `createCargoPeriodic()` grava o problema com
   aviso periódico na categoria e cria, para cada impressora sem essa tarefa, uma periódica alta (`programada` para agora →
   entra na agenda; `scheduleOwnPending()` encaixa no navegador do responsável quando chega).
+- **Estoque** — tela no padrão dos sistemas de estoque: números no topo (materiais, para repor, atenção, usos em 30 dias),
+  busca (`#stf_q`, filtra sem redesenhar), filtros por situação (`data-stf`), ordenação (`#stf_s`), cartão com selo da
+  **faixa de risco** (`stockLevel()`: Zerado / Repor já = no mínimo ou dura ≤ 7 dias / Atenção = ≤ 1,5× o mínimo ou ≤ 15 dias /
+  Saudável; sempre ícone + texto), barra do saldo com a marca do mínimo, consumo/dia, quanto **dura** e quando chega ao mínimo
+  (`stockStats()`, média dos últimos 30 dias), uso por dia (30 barras) e "Movimentações recentes"; "Detalhes"
+  (`openStockHistory()`) mostra os indicadores, o gráfico maior, o mínimo editável (`#sh_min`) e o saldo após cada movimento.
 - **Estoque** (`viewStock()`, `hasStock()`: cargo com `stock` e o admin — admin pelo menu): materiais com saldo e mínimo
   (alerta e notificação ao admin quando chega no mínimo), entradas, usos ligados ao aparelho/tarefa e histórico; ao
   concluir uma tarefa, quem tem estoque informa o material usado (`#dn_mat`/`#dn_q`, confere o saldo antes). RLS: todos
@@ -160,10 +179,19 @@ já confirmadas, sem enviar e-mail, e para limpar tudo no final).
 - Aparelhos são da empresa; funcionário vê/organiza só os das categorias da sua função (`canSeeCategory()`);
   admin e solicitante veem todos. Manutenção: o solicitante escolhe quem atende entre os que cobrem a categoria
   (`eligibleEmployees()`); se só um puder, já vem marcado.
-- Tarefa **sem responsável escolhido** vira "aberta para a equipe": aparece para todos que atendem a categoria
-  (`canTakeCategory()`: admin sempre; funcionário pela função; sem categoria = qualquer funcionário). O primeiro que
+- **Quem recebe** (`canReceive()` / `taskAudience()` em `js/domain/taskmodels.js`; o mesmo vale no `claim_task`):
+  tarefa com `cargo` (de um modelo, escolhida na hora ou o periódico do cargo, ex.: Reabastecer Tinta, mesmo com
+  aparelho) → só as pessoas desse cargo e o admin; **com aparelho e sem cargo** (pedido de manutenção) → cargos que
+  cuidam dos aparelhos (`devAccess !== 'log'`) da categoria e o admin; antigas sem cargo → regra antiga (categoria).
+  Nova tarefa: "Tipo de tarefa" (`#f_mod`: comum ou um modelo), "Para qual cargo" (`#f_cg`, obrigatório na tarefa
+  escrita na hora sem aparelho), periódica para qualquer tarefa com "Primeira vez em" (`#f_rd`; depois desta semana →
+  nasce `programada`). Tipos: **comum**, **por etapas** (`completeStep()`, botão `data-a="etapa"` "Concluir etapa i/n";
+  a última vira o "Concluir" normal) e **periódica**. Modelos: menu → "Configurar tarefas" (aba `tmodels`, só admin,
+  ids `tm_*`, `saveTaskModel()`/`deleteTaskModel()`).
+- Tarefa **sem responsável escolhido** vira "aberta para a equipe": aparece para todos que podem recebê-la
+  (`canTakeTask()` → `canReceive()`). O primeiro que
   aceitar (escolhendo a duração) fica com ela — `claimTask()` → RPC `claim_task` (linha travada; recusa se já
-  assumida ou se não é da função) — e ela é agendada pela urgência como no aceite normal.
+  assumida ou se não é do cargo) — e ela é agendada pela urgência como no aceite normal.
 - Solicitante cria a tarefa **sem duração**; só o funcionário define a duração e agenda
   (arrastando o cartão para um horário livre, tocando no cartão e depois no horário, ou botão "Auto").
 - Agenda limitada à **semana corrente dentro do mês** (`currentWeek()`); `findSlot()` respeita jornada,
@@ -207,7 +235,9 @@ já confirmadas, sem enviar e-mail, e para limpar tudo no final).
   Status do aparelho (tudo registrado no log): tarefa criada → "Inoperante" (vermelho) até o funcionário iniciar;
   iniciada (andamento/pausada) → "Em manutenção" (amarelo); ao encerrar, se o status ainda for automático
   (Inoperante/Em manutenção): com outra tarefa aberta, segue o que ela pede; sem nenhuma, concluída → "Operacional",
-  cancelada/recusada → volta ao `devPrev`. Ver `js/domain/tasks.js` (seção "Status do aparelho vinculado").
+  cancelada/recusada → **os registros que ela gerou saem do log** (`forgetTaskOnDevice()`; cada registro guarda
+  `tasks:[id]` — `addDeviceLog(id, txt, patch, taskIds)`; nos antigos, as linhas de status que citam a tarefa) e o
+  aparelho volta a Operacional. Ver `js/domain/tasks.js` (seção "Status do aparelho vinculado").
 - **Manutenção periódica** ("Definir aviso" na Nova tarefa, só com aparelho): intervalo em dias/meses/anos;
   a tarefa é criada já com prioridade **alta** e **não** deixa o aparelho inoperante (só vira "Em manutenção"
   ao iniciar; ao concluir volta a "Operacional"). Ao concluir, `scheduleNextOccurrence()` cria a próxima
@@ -261,6 +291,12 @@ já confirmadas, sem enviar e-mail, e para limpar tudo no final).
 - Faixa lateral (telas largas, inclusive tablet): desliza para o lado em qualquer parte do cartão; no toque só a alça ⠿
   (`.drag-handle`) arrasta para um horário (com o mouse, a linha do título `.drag-row` também). `pointercancel` só
   redesenha se havia arrasto (senão interrompia a rolagem); `renderApp` mantém a rolagem das `.strip`.
+- **MAC e tirar de uso** (`checkDeviceData()`, `isRetired()`, `activeDevices()` em domain/devices.js): nome e IP são a
+  posição na prateleira (ex.: A11 = coluna A, andar 11); o **MAC** identifica o aparelho — obrigatório para impressora
+  (`needsMac()`), campo `#dv_m`/`#de_m`. **Só o MAC não repete**; nome e IP podem repetir à vontade.
+  "Desativar aparelho" (`data-devoff`, `deactivateDevice()`; bloqueado com tarefa aberta, encerra as periódicas programadas)
+  tira da organização/seletores/alertas; o desativado pode **voltar a uso** (`data-devback`,
+  `#db_*`, pode atualizar nome/IP) ou ser **desmontado** (`data-devdism`, definitivo). Aparecem em "Desativados e desmontados".
 - Cartão do aparelho na Área de Trabalho: "✎ Editar" (`openDeviceEdit()`, ids `de_*`) troca nome, IP e categoria
   (funcionário: só categorias da sua função) → `updateDeviceData()` registra no log, atualiza o nome/IP/categoria
   nas tarefas abertas ligadas e, na organização de quem editou, move do grupo da categoria antiga para o da nova.

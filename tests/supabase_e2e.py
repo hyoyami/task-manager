@@ -15,6 +15,7 @@ Uso:  python tests/supabase_e2e.py
 import functools
 import http.server
 import json
+import re
 import pathlib
 import threading
 import time
@@ -32,6 +33,16 @@ SOL_EMAIL = f"{EMAIL_PREFIX}{STAMP}-sol@example.com"
 OUT_EMAIL = f"{EMAIL_PREFIX}{STAMP}-fora@example.com"
 PASSWORD = "senha-teste-123"
 
+
+
+def pick_emp(pg, uid):
+    """Nova tarefa: escolhe o cargo da pessoa (tarefa escrita na hora exige o cargo) e marca quem vai fazer."""
+    sel = f'.f_e[value="{uid}"]'
+    if pg.locator(sel).count() == 0 and pg.locator("#f_cg").count():
+        cargo = pg.evaluate(f"state.profiles['{uid}']?.ws?.cargo || Object.keys(companyCargos())[0]")
+        pg.select_option("#f_cg", cargo)
+        pg.wait_for_selector(sel, state="attached")
+    pg.check(sel)
 
 def serve():
     """Servidor HTTP local para a pasta do projeto (como o iniciar.sh)."""
@@ -176,13 +187,21 @@ def main():
             admin.pg.select_option("#dv_a", "Impressora")
             admin.pg.fill("#dv_n", "Impressora Teste")
             admin.pg.fill("#dv_i", "10.1.1.1")
+            admin.pg.fill("#dv_m", "02:aa:00:00:00:01")
             admin.click("#dv_add")
             admin.pg.wait_for_selector(".device-card", timeout=15000)
             dev_id = admin.pg.get_attribute(".device-card", "data-did")
+            # O banco recusa outro aparelho com o mesmo MAC na empresa (índice único), mesmo sem passar pelo app.
+            dup = admin.pg.evaluate("""async () => {
+              try { await newDoc('devices').set({ company: state.me.company, owner: state.uid, name: 'Dup', ip: '10.1.1.2',
+                area: 'Impressora', mac: '02:aa:00:00:00:01', status: 'Operacional', created: Date.now(), log: [] }); return 'gravou'; }
+              catch (e) { return String(e.message || e); } }""")
+            assert dup != "gravou" and re.search(r"devices_company_mac|duplicate|unique", dup, re.I), dup
+            assert admin.pg.evaluate(f"state.devices['{dev_id}'].mac") == "02:AA:00:00:00:01"
 
             # Link de convite de funcionário → o funcionário entra direto.
             admin.click('nav [data-tab="empresa"]')
-            admin.pg.select_option("#adm_ir", "func")
+            admin.pg.select_option("#adm_ic", "ti")  # convite por cargo (Manutenção)
             admin.click("#adm_inv")
             admin.pg.wait_for_function("Object.keys(state.invites).length === 1", timeout=15000)
             link = admin.pg.evaluate("inviteLink(Object.keys(state.invites)[0])")
@@ -191,16 +210,14 @@ def main():
             func.pg.wait_for_selector('nav [data-tab="workstation"]', timeout=20000)
             func_id = func.pg.evaluate("state.uid")
             assert len(func_id) == 36, func_id  # uuid do Supabase Auth
+            assert func.pg.evaluate("state.me.ws.cargo") == "ti"  # o convite já traz o cargo
             func.click('nav [data-tab="workstation"]')
-            func.pg.select_option("#w_c", "ti")
-            func.click("#w_save")
             func.pg.wait_for_selector(f'.device-card[data-did="{dev_id}"]', timeout=15000)
 
             # Solicitante pede entrada pela lista; não consegue se autoaprovar.
             sol.signup("Sara Teste", SOL_EMAIL)
             sol.pg.wait_for_selector(f'#ob_company option[value="{company}"]', state="attached", timeout=15000)
             sol.pg.select_option("#ob_company", company)
-            sol.pg.select_option("#ob_role", "sol")
             sol.click("#ob_join")
             sol.pg.wait_for_selector("#ob_cancel", timeout=15000)
             sol_id = sol.pg.evaluate("state.uid")
@@ -213,6 +230,7 @@ def main():
             # O pedido chega ao administrador em tempo real; ele aceita e a tela do solicitante abre sozinha.
             admin.pg.wait_for_function("state.joinRequests.length === 1", timeout=15000)
             admin.click('nav [data-tab="empresa"]')
+            admin.pg.select_option(f'.jr-cargo[data-id="{sol_id}"]', "impressao")  # aceita escolhendo o cargo
             admin.click(f'[data-accept="{sol_id}"]')
             sol.pg.wait_for_selector('nav [data-tab="aparelhos"]', timeout=20000)
 
@@ -224,7 +242,7 @@ def main():
             sol.click("#nfab")
             sol.pg.select_option("#f_v", dev_id)
             sol.wait()
-            sol.pg.check(f'.f_e[value="{func_id}"]')
+            pick_emp(sol.pg, func_id)
             sol.click('[data-pk="Limpeza"]')
             sol.click("#f_go")
             sol.pg.wait_for_selector(f'.device-card[data-did="{dev_id}"]:has-text("inoperante")', timeout=15000)
@@ -245,6 +263,7 @@ def main():
             sol.click("#nfab")
             sol.pg.fill("#f_t", "Aberta E2E")
             sol.pg.fill("#f_d", "Sem responsável")
+            sol.pg.select_option("#f_cg", "ti")  # tarefa escrita na hora: para o cargo Manutenção
             sol.click("#f_go")
             func.pg.wait_for_function("openTasksForMe().some(t => t.title === 'Aberta E2E')", timeout=15000)
             admin.pg.wait_for_function("openTasksForMe().some(t => t.title === 'Aberta E2E')", timeout=15000)
@@ -258,12 +277,16 @@ def main():
             # Todos recebem tarefas: a solicitante também assume uma tarefa aberta (regra do banco: claim_task).
             sol.click("#nfab")
             sol.pg.fill("#f_t", "Aberta para a solicitante")
-            sol.pg.fill("#f_d", "Qualquer um pode pegar")
+            sol.pg.fill("#f_d", "Quem é da Impressão pode pegar")
+            sol.pg.select_option("#f_cg", "impressao")
             sol.click("#f_go")
             sol.pg.wait_for_function("allTasks().some(t => t.title === 'Aberta para a solicitante')", timeout=15000)
             sol_pool = sol.pg.evaluate("allTasks().find(t => t.title === 'Aberta para a solicitante').id")
+            # A Manutenção não assume tarefa da Impressão (regra do banco), a pessoa da Impressão sim.
+            r = func.db_call(f"await db.call('claim_task', {{ task_id: '{sol_pool}' }})")
+            assert "outro cargo" in r, "cargo diferente não pode assumir: " + r
             r = sol.db_call(f"await db.call('claim_task', {{ task_id: '{sol_pool}' }})")
-            assert r == "ok", "solicitante deve conseguir assumir tarefa aberta: " + r
+            assert r == "ok", "o cargo da tarefa deve conseguir assumir: " + r
             r = out.db_call(f"await db.call('claim_task', {{ task_id: '{open_id}' }})") if False else None
 
             # Funcionário edita problemas da categoria (empresa), mas não renomeia a empresa.
@@ -273,14 +296,16 @@ def main():
             assert r.startswith("erro"), r
             r = func.db_call(f"await db.doc('companies/{company}').update({{ cargos: {{}} }})")
             assert r.startswith("erro"), r
+            r = func.db_call(f"await db.doc('companies/{company}').update({{ taskModels: {{ x: {{ n: 'Falso', cargo: 'ti', kind: 'comum' }} }} }})")
+            assert r.startswith("erro"), "só o administrador cria modelos de tarefa: " + r
             r = func.db_call(f"await db.doc('companies/{company}').update({{ addr: {{ cep: '00000-000' }} }})")
             assert r.startswith("erro"), "funcionário não muda o endereço: " + r
             # Feriados de São Paulo (fontes reais) gravados na empresa; 20/11/2026 é feriado nacional.
             admin.pg.wait_for_function("!!state.company.holidays?.years?.[2026]", timeout=30000)
             assert admin.pg.evaluate("holidayOn(new Date(2026, 10, 20).getTime())?.t") == "N"
             assert admin.pg.evaluate("holidayOn(new Date(2026, 0, 25).getTime())?.n") == "Aniversário da Cidade"
-            r = sol.db_call(f"await db.doc('companies/{company}').update({{ probs: {{}} }})")
-            assert r.startswith("erro"), r  # solicitante não edita nada da empresa
+            r = sol.db_call(f"await db.doc('companies/{company}').update({{ name: 'Outra' }})")
+            assert r.startswith("erro"), r  # membro não muda os dados da empresa
 
             # Solicitante sem tarefa no aparelho: anotação no log pela função do banco (com o nome dele);
             # alterar o aparelho direto continua bloqueado; outra empresa não consegue anotar.
@@ -295,8 +320,8 @@ def main():
             assert r == "ok", r
             r = func.db_call(f"await db.doc('stock/e2e-{STAMP}').update({{ qty: 1 }})")
             assert r == "ok", r
-            r = sol.db_call(f"await db.doc('stock/sol-{STAMP}').set({{ id: 'sol-{STAMP}', company: '{company}', name: 'X', by: '{sol_id}' }})")
-            assert r.startswith("erro"), "solicitante não cadastra material: " + r
+            r = sol.db_call(f"await db.doc('stock/sol-{STAMP}').set({{ id: 'sol-{STAMP}', company: '{company}', name: 'X', by: '{func_id}' }})")
+            assert r.startswith("erro"), "não cadastra material em nome de outra pessoa: " + r
             admin.pg.wait_for_function(f"state.stock['e2e-{STAMP}']?.qty === 1", timeout=15000)  # tempo real
 
             # Segurança dentro da empresa.

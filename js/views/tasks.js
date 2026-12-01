@@ -65,27 +65,82 @@ function viewTasks() {
 /** Aparelhos da empresa ordenados por categoria e nome (para o seletor). */
 function devicesForSelect() {
   const s = (v) => String(v || '');
-  return Object.values(state.devices).sort((a, b) => s(a.area).localeCompare(s(b.area)) || s(a.name).localeCompare(s(b.name)));
+  return activeDevices().sort((a, b) => s(a.area).localeCompare(s(b.area)) || s(a.name).localeCompare(s(b.name)));
 }
 
-/**
- * Quem pode receber a tarefa: todos que executam tarefas; com aparelho vinculado,
- * só quem atende a categoria dele (pela função). Um único possível já vem marcado.
- */
-function employeePicker(deviceId) {
-  const d = state.devices[deviceId];
-  const list = d ? eligibleEmployees(d.area) : employees();
-  const label = d ? 'Quem vai atender (função que cuida de ' + esc(d.area) + ')' : 'Quem vai fazer (um ou mais)';
-  const open = d ? 'todos que atendem ' + esc(d.area) : 'todos que atendem o tipo escolhido abaixo';
-  return '<label>' + label + '</label>'
+/** O que o formulário "Nova tarefa" escolheu até agora: modelo, aparelho e quem pode receber. */
+function newTaskSpec() {
+  const model = taskModel($('#f_mod')?.value || '');
+  const device = state.devices[$('#f_v')?.value || ''] || null;
+  // Modelo: o cargo dele (mesmo com aparelho — ex.: Reabastecer Tinta é da Impressão);
+  // aparelho sem modelo: pedido de manutenção (cargos que cuidam dos aparelhos); senão, o cargo escolhido.
+  const cargo = model?.cargo || (device ? null : $('#f_cg')?.value || null);
+  return { model, device, spec: { cargo, dev: !!device, area: device?.area || null } };
+}
+
+/** Quem pode receber a tarefa (conforme o cargo/aparelho). Um único possível já vem marcado. */
+function employeePicker(spec = {}) {
+  if (!spec.cargo && !spec.dev) {
+    return '<label>Quem vai fazer</label><p class="muted">Escolha acima o cargo que vai receber a tarefa.</p>';
+  }
+  const list = taskAudience(spec);
+  const group = spec.cargo ? 'do cargo ' + (companyCargos()[spec.cargo]?.n || '') : 'que cuidam dos aparelhos de ' + spec.area;
+  const only = list.length === 1 ? list[0].id : null;
+  return '<label>Quem vai fazer (um ou mais) <span class="muted">— pessoas ' + esc(group) + ' e o administrador</span></label>'
     + (each(list, (e) => '<label class="check"><input type="checkbox" class="f_e" value="' + e.id + '"'
-      + when(e.id === ui.presetEmp, ' checked') + '>' + esc(e.name) + when(e.id === state.uid, ' (você)')
+      + when(e.id === ui.presetEmp || e.id === only, ' checked') + '>' + esc(e.name) + when(e.id === state.uid, ' (você)')
       + when(e.role === 'admin', ' <span class="muted">· administrador</span>') + '</label>')
-      || '<span class="muted">' + (d ? 'Ninguém atende esta categoria.' : 'Ninguém na empresa ainda.') + '</span>')
-    + '<p class="muted">Sem ninguém marcado, a tarefa fica <b>aberta para a equipe</b>: aparece para ' + open
-    + ' e o administrador; o primeiro que aceitar fica com ela.</p>'
-    + when(!d, '<label for="f_cat">Tipo de tarefa (para tarefa aberta)</label><select id="f_cat"><option value="">Geral — qualquer funcionário</option>'
-      + each(companyCategories(), (c) => '<option value="' + esc(c.name) + '">' + esc(c.name) + '</option>') + '</select>');
+      || '<span class="muted">Ninguém pode receber esta tarefa ainda.</span>')
+    + '<p class="muted">Sem ninguém marcado, a tarefa fica <b>aberta para a equipe</b>: aparece para todos ' + esc(group)
+    + ' e o administrador; o primeiro que aceitar fica com ela.</p>';
+}
+
+/** Cargo de destino (tarefa escrita na hora, sem modelo nem aparelho). */
+function cargoPicker(current = '') {
+  const preset = ui.presetEmp && cargoOf(state.profiles[ui.presetEmp]) ? state.profiles[ui.presetEmp].ws.cargo : '';
+  const value = current || preset;
+  return '<label for="f_cg">Para qual cargo</label><select id="f_cg"><option value="">Selecione…</option>'
+    + each(Object.entries(companyCargos()), ([k, c]) => '<option value="' + esc(k) + '"' + when(k === value, ' selected') + '>' + esc(c.n) + '</option>')
+    + '</select><p class="muted">Só as pessoas desse cargo (e o administrador) podem receber.</p>';
+}
+
+/** Opções do "Tipo de tarefa": comum (escrever) ou um modelo, agrupados por cargo. */
+function modelOptions() {
+  const cargos = companyCargos();
+  const byCargo = {};
+  taskModels().forEach((m) => (byCargo[m.cargo] = byCargo[m.cargo] || []).push(m));
+  return '<option value="">Comum — escrever a tarefa</option>'
+    + each(Object.entries(byCargo), ([k, list]) => '<optgroup label="' + esc(cargos[k].n) + '">'
+      + each(list, (m) => '<option value="' + esc(m.id) + '">' + esc(m.n) + ' · ' + TASK_KINDS[m.kind] + '</option>') + '</optgroup>');
+}
+
+/** Resumo do modelo escolhido (tipo, cargo e etapas). */
+function modelSummary(model) {
+  if (!model) return '';
+  return '<div class="card flush model-summary">' + tag(TASK_KINDS[model.kind]) + ' ' + tag(esc(companyCargos()[model.cargo]?.n || ''))
+    + (model.kind === 'etapas' ? '<ol class="steps">' + each(model.steps || [], (n) => '<li>' + esc(n) + '</li>') + '</ol>'
+      + '<p class="muted mb-0">Quem receber conclui uma etapa de cada vez; a última conclui a tarefa.</p>' : '')
+    + (model.kind === 'periodica' && model.rec ? '<p class="muted mb-0">Repete ' + recurrenceLabel(model.rec) + '.</p>' : '')
+    + '</div>';
+}
+
+/** Redesenha as partes da Nova tarefa que dependem do modelo/aparelho/cargo. */
+function refreshNewTaskForm(changed) {
+  const { model, device } = newTaskSpec();
+  if (changed === 'f_mod' && model) {
+    $('#f_t').value = model.n;
+    if (!$('#f_d').value.trim() || $('#f_d').dataset.auto) { $('#f_d').value = model.desc || model.n; $('#f_d').dataset.auto = '1'; }
+    if (model.prio) $('#f_p').value = model.prio;
+  }
+  $('#f_mbox').innerHTML = modelSummary(model);
+  $('#f_cgbox').innerHTML = model || device ? '' : cargoPicker($('#f_cg')?.value || '');
+  $('#f_ebox').innerHTML = employeePicker(newTaskSpec().spec);
+  if (changed !== 'f_cg') {
+    $('#f_kbox').innerHTML = model ? '' : problemPicker(device?.id || '');
+    $('#f_rbox').innerHTML = recurrencePicker(device, model);
+    $('#f_p').disabled = false;
+    if (model?.kind === 'periodica' || (model && model.rec)) setRecurrenceOn(true);
+  }
 }
 
 /** Botões de problemas pré-definidos da categoria do aparelho escolhido. */
@@ -110,34 +165,47 @@ function problemPicker(deviceId) {
 
 function newTaskForm() {
   return '<h1>Nova tarefa</h1><div class="card">'
+    + '<label for="f_mod">Tipo de tarefa</label><select id="f_mod">' + modelOptions() + '</select>'
+    + '<div id="f_mbox"></div>'
     + '<label>Título</label><input type="text" id="f_t">'
     + '<label>Descrição breve</label><textarea id="f_d" rows="2"></textarea>'
-    + '<label>Vincular aparelho para manutenção (opcional)</label><select id="f_v"><option value="">Sem aparelho</option>'
+    + '<label>Vincular aparelho (opcional)</label><select id="f_v"><option value="">Sem aparelho</option>'
     + each(devicesForSelect(), (d) => '<option value="' + d.id + '">' + esc(d.name) + ' · ' + esc(d.area)
-      + when(d.ip, ' · ' + esc(d.ip)) + '</option>')
-    + '</select><p class="muted">Ao vincular um aparelho, a tarefa vira de manutenção e só quem atende a categoria dele pode recebê-la.</p>'
-    + '<div id="f_ebox">' + employeePicker('') + '</div>'
+      + when(d.ip, ' · ' + esc(d.ip)) + when(d.mac, ' · ' + esc(d.mac)) + '</option>')
+    + '</select><p class="muted">Com aparelho (e sem modelo), a tarefa vira pedido de manutenção: só os cargos que cuidam dos aparelhos '
+    + 'da categoria e o administrador podem recebê-la.</p>'
+    + '<div id="f_cgbox">' + cargoPicker() + '</div>'
+    + '<div id="f_ebox">' + employeePicker(ui.presetEmp && cargoOf(state.profiles[ui.presetEmp])
+      ? { cargo: state.profiles[ui.presetEmp].ws.cargo } : {}) + '</div>'
     + '<div id="f_kbox">' + problemPicker('') + '</div>'
-    + '<div id="f_rbox">' + recurrencePicker('') + '</div>'
+    + '<div id="f_rbox">' + recurrencePicker(null, null) + '</div>'
     + '<label>Prioridade</label><select id="f_p"><option value="neutra">Neutra</option><option value="alta">Alta</option><option value="baixa">Baixa</option></select>'
-    + '<p class="muted">A duração será definida pelo funcionário ao agendar.</p>'
+    + '<p class="muted">A duração será definida por quem receber, ao agendar.</p>'
     + '<p class="muted error" id="f_m"></p><button class="primary" id="f_go">Enviar tarefa</button></div>';
 }
 
 /** Lê o formulário "Nova tarefa". Retorna o objeto para createTasks() ou uma mensagem de erro. */
 function readNewTaskForm() {
+  const { model, device, spec } = newTaskSpec();
   const form = {
     title: $('#f_t').value.trim(),
     desc: $('#f_d').value.trim(),
     prio: $('#f_p').value,
     emps: $$('.f_e:checked').map((x) => x.value),
     link: {},
+    cat: null,
   };
-  const device = state.devices[$('#f_v')?.value || ''];
+  if (!spec.cargo && !spec.dev) return { error: 'Escolha o cargo que vai receber a tarefa.' };
+  // Só quem pode receber (pelo cargo / aparelho).
+  const eligible = new Set(taskAudience(spec).map((p) => p.id));
+  form.emps = form.emps.filter((id) => eligible.has(id));
+  if (spec.cargo) form.cargo = spec.cargo;
+  if (model) {
+    form.model = model.id;
+    form.kind = model.kind;
+    if (model.kind === 'etapas') form.steps = [...(model.steps || [])];
+  }
   if (device) {
-    // Tarefa de manutenção: só para quem atende a categoria do aparelho.
-    const eligible = new Set(eligibleEmployees(device.area).map((p) => p.id));
-    form.emps = form.emps.filter((id) => eligible.has(id));
     form.link = { dev: device.id, devName: device.name, devArea: device.area, devIp: device.ip || '', tipo: 'manutencao' };
     const problem = $('#f_k')?.value || '';
     if (problem) {
@@ -145,15 +213,16 @@ function readNewTaskForm() {
       if (!form.title) form.title = problem;
       if (!form.desc) form.desc = problem + ' — ' + device.name;
     }
-    if (form.title && !/^Manuten/.test(form.title)) form.title = 'Manutenção: ' + form.title;
-    const { rec, error } = readRecurrence('f');
-    if (error) return { error };
-    if (rec) {
-      form.rec = rec;
-      form.prio = 'alta';
-    }
+    if (!model && form.title && !/^Manuten/.test(form.title)) form.title = 'Manutenção: ' + form.title;
   }
-  if (!device && !form.emps.length) form.cat = $('#f_cat')?.value || null;
+  const { rec, want, error } = readRecurrence('f');
+  if (error) return { error };
+  if (rec) {
+    form.rec = rec;
+    form.want = want;
+    if (form.kind !== 'etapas') form.kind = 'periodica';
+    if (device && !model) form.prio = 'alta';
+  }
   if (!form.title || !form.desc) return { error: 'Informe título e descrição.' };
   return { form };
 }
@@ -169,29 +238,45 @@ function recurrenceFields(prefix, rec = null) {
     + '</select></div>';
 }
 
-/** Lê os campos do aviso: { rec } (null se desmarcado) ou { error }. */
+/** Lê os campos do aviso: { rec, want } (rec null se desmarcado) ou { error }. `want` = primeira data (campo _rd, se houver). */
 function readRecurrence(prefix) {
   if (!$('#' + prefix + '_rc')?.checked) return { rec: null };
   const n = Math.floor(+$('#' + prefix + '_rn').value);
   if (!(n >= 1 && n <= 999)) return { error: 'Informe o intervalo do aviso (1 a 999).' };
-  return { rec: { n, u: $('#' + prefix + '_ru').value } };
+  const rec = { n, u: $('#' + prefix + '_ru').value };
+  const date = $('#' + prefix + '_rd')?.value || '';
+  if (!date) return { rec, want: 0 };
+  const [y, m, d] = date.split('-').map(Number);
+  const want = new Date(y, m - 1, d).getTime();
+  if (want < startOfDay(Date.now())) return { error: 'A primeira data não pode ser no passado.' };
+  return { rec, want: want <= startOfDay(Date.now()) ? 0 : want };
 }
 
-/** Liga/desliga o aviso na Nova tarefa (manutenção periódica é sempre de prioridade alta). */
+/** Liga/desliga a periódica na Nova tarefa (manutenção periódica de aparelho é sempre de prioridade alta). */
 function setRecurrenceOn(on) {
   const box = $('#f_rc');
   if (!box) return;
   box.checked = on;
-  if (on) $('#f_p').value = 'alta';
-  $('#f_p').disabled = on;
+  const forced = on && !!state.devices[$('#f_v')?.value || ''] && !$('#f_mod')?.value;
+  if (forced) $('#f_p').value = 'alta';
+  $('#f_p').disabled = forced;
+  const date = $('#f_rdbox');
+  if (date) date.hidden = !on;
 }
 
-/** Aviso de manutenção periódica (só com aparelho vinculado). */
-function recurrencePicker(deviceId) {
-  if (!state.devices[deviceId]) return '';
-  return recurrenceFields('f')
-    + '<p class="muted">Cria a tarefa agora com prioridade <b>alta</b>; ao ser concluída, a próxima já fica marcada para a data seguinte. '
-    + 'Ela não deixa o aparelho inoperante: o status só muda para "Em manutenção" quando for iniciada.</p>';
+/** Tarefa periódica: intervalo e primeira data (definidos por quem cria). Tarefa por etapas não repete. */
+function recurrencePicker(device, model) {
+  if (model?.kind === 'etapas') return '';
+  const rec = model?.kind === 'periodica' ? model.rec : null;
+  const today = new Date();
+  const iso = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0');
+  return recurrenceFields('f', rec).replace('Definir aviso (manutenção periódica)', device ? 'Definir aviso (manutenção periódica)' : 'Tarefa periódica (repete sozinha)')
+    + '<div id="f_rdbox"' + when(!rec, ' hidden') + '><label for="f_rd">Primeira vez em</label><input type="date" id="f_rd" min="' + iso + '" value="' + iso + '"></div>'
+    + (device && !model
+      ? '<p class="muted">Cria a tarefa com prioridade <b>alta</b>; ao ser concluída, a próxima já fica marcada para a data seguinte. '
+        + 'Ela não deixa o aparelho inoperante: o status só muda para "Em manutenção" quando for iniciada.</p>'
+      : '<p class="muted">Ao ser concluída, o sistema já marca a próxima para a data seguinte. Se a primeira data for depois desta semana, '
+        + 'ela fica programada até lá.</p>');
 }
 
 /** Seleciona/deseleciona um problema pré-definido e preenche o título. */

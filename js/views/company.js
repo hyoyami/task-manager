@@ -4,8 +4,6 @@
    ========================================================================== */
 'use strict';
 
-const roleOptions = (current) => each(ASSIGNABLE_ROLES, (r) =>
-  '<option value="' + r + '"' + when(r === current, ' selected') + '>' + ROLE_LABEL[r] + '</option>');
 
 const cargoOptions = (current) => each(Object.entries(companyCargos()), ([k, v]) =>
   '<option value="' + esc(k) + '"' + when(k === current, ' selected') + '>' + esc(v.n) + '</option>');
@@ -15,10 +13,8 @@ function joinRequestRow(p) {
     + '<div class="row nowrap">' + avatar(p.id, p.name, 34)
     + '<div class="grow"><b>' + esc(p.name) + '</b><div class="muted">' + esc(p.email || '') + '</div>'
     + when(p.requestedAt, '<div class="muted">Pedido ' + timeAgo(p.requestedAt) + '</div>') + '</div></div>'
-    + '<div class="grid-2">'
-    + '<div><label>Papel</label><select class="jr-role" data-id="' + esc(p.id) + '">' + roleOptions(p.role === 'func' ? 'func' : 'sol') + '</select></div>'
-    + '<div><label>Função (funcionário)</label><select class="jr-cargo" data-id="' + esc(p.id) + '">' + cargoOptions(p.ws?.cargo || 'ti') + '</select></div>'
-    + '</div>'
+    + '<label>Cargo</label><select class="jr-cargo" data-id="' + esc(p.id) + '"><option value="">Escolha o cargo…</option>'
+    + cargoOptions(p.ws?.cargo) + '</select>'
     + '<div class="row actions"><button class="small primary" data-accept="' + esc(p.id) + '">Aceitar</button>'
     + '<button class="small danger" data-reject="' + esc(p.id) + '">Recusar</button></div></div>';
 }
@@ -29,17 +25,16 @@ function memberRow(p) {
     + '<div class="row nowrap">' + avatar(p.id, p.name, 34)
     + '<div class="grow"><b>' + esc(p.name) + '</b>' + when(self, ' <span class="muted">(você)</span>')
     + '<div class="muted">' + esc(p.email || '') + '</div></div>'
-    + when(p.role === 'admin', tag('Administrador')) + '</div>'
-    + when(!self && p.role !== 'admin', '<div class="grid-2">'
-      + '<div><label>Papel</label><select class="m-role" data-id="' + esc(p.id) + '">' + roleOptions(p.role) + '</select></div>'
-      + '<div><label>Função</label><select class="m-cargo" data-id="' + esc(p.id) + '"' + when(p.role !== 'func', ' disabled') + '>'
-      + '<option value="">—</option>' + cargoOptions(p.ws?.cargo) + '</select></div></div>'
+    + tag(esc(cargoName(p))) + '</div>'
+    + when(!self && p.role !== 'admin', '<label>Cargo</label><select class="m-cargo" data-id="' + esc(p.id) + '">'
+      + when(!cargoOf(p), '<option value="">Sem cargo — escolha…</option>') + cargoOptions(p.ws?.cargo) + '</select>'
       + '<div class="row actions"><button class="small danger" data-mremove="' + esc(p.id) + '">Remover da empresa</button></div>')
     + '</div>';
 }
 
 function inviteRow([code, inv]) {
-  return '<div class="card"><div class="row between"><b>Convite: ' + esc(ROLE_LABEL[inv.role] || inv.role) + '</b>'
+  const label = inv.cargo ? companyCargos()[inv.cargo]?.n || inv.cargo : 'Membro (escolhe o cargo ao entrar)';
+  return '<div class="card"><div class="row between"><b>Convite: ' + esc(label) + '</b>'
     + '<span class="muted">criado ' + timeAgo(inv.created) + '</span></div>'
     + '<input type="text" class="invite-link" readonly value="' + esc(inviteLink(code)) + '" aria-label="Link de convite">'
     + '<div class="row actions"><button class="small primary" data-invcopy="' + esc(code) + '">Copiar link</button>'
@@ -69,10 +64,16 @@ function cargoCard([key, cargo]) {
   const cats = companyCategories();
   const perms = [cargo.devAccess === 'log' ? 'aparelhos: só consultar e anotar no log (aba Aparelhos)' : 'aparelhos: Área de Trabalho',
     cargo.stock && 'aba Estoque'].filter(Boolean);
+  const people = Object.values(state.profiles).filter((p) => isMember(p) && p.ws?.cargo === key).length;
   return '<div class="card"><div class="row between"><b>' + esc(cargo.n) + '</b>'
     + (cargo.builtin ? tag('De fábrica') : when(Object.keys(companyCargos()).length > 1, '<button class="small danger" data-cgdel="' + esc(key) + '">Excluir</button>')) + '</div>'
-    + '<p class="muted">Pede e recebe tarefas · ' + esc(perms.join(' · ')) + '.</p>'
-    + '<p class="muted">Categorias de aparelho que esta função vê e atende:</p><div class="row gap-lg">'
+    + '<p class="muted">' + plural(people, 'pessoa', 'pessoas') + ' · pede e recebe tarefas · ' + esc(perms.join(' · ')) + '.</p>'
+    + when(!cargo.builtin, '<div class="row gap-lg">'
+      + '<label class="check day"><input type="checkbox" class="cg-perm" data-cargo="' + esc(key) + '" data-perm="manage"'
+      + when(cargo.devAccess !== 'log', ' checked') + '>Cuida dos aparelhos (Área de Trabalho)</label>'
+      + '<label class="check day"><input type="checkbox" class="cg-perm" data-cargo="' + esc(key) + '" data-perm="stock"'
+      + when(cargo.stock, ' checked') + '>Aba Estoque</label></div>')
+    + '<p class="muted">Categorias de aparelho que este cargo vê e atende:</p><div class="row gap-lg">'
     + each(cats, (c) => '<label class="check day"><input type="checkbox" class="cg-cat" data-cargo="' + esc(key) + '" data-cgcat="' + esc(c.name) + '"'
       + when((cargo.cats || []).includes(c.name), ' checked') + '>' + categoryIcon(c) + esc(c.name) + '</label>')
     + '</div>' + (cargo.periodic ? cargoPeriodicBlock(key, cargo) : '') + '</div>';
@@ -158,16 +159,18 @@ function viewCompany() {
     + (each(requests, joinRequestRow) || emptyCard('Nenhum pedido aguardando.'))
 
     + '<h2>Convidar por link</h2><div class="card">'
-    + '<p class="muted">Quem se cadastrar pelo link entra direto na empresa, com o papel escolhido.</p>'
-    + '<div class="row nowrap"><select id="adm_ir" class="grow">' + roleOptions('func') + '</select>'
+    + '<p class="muted">Quem se cadastrar pelo link entra direto na empresa, já com o cargo escolhido.</p>'
+    + '<div class="row nowrap"><select id="adm_ic" class="grow">' + cargoOptions('ti') + '</select>'
     + '<button class="primary" id="adm_inv">Gerar link</button></div></div>'
     + each(invites, inviteRow)
 
     + '<h2>Membros (' + members.length + ')</h2>' + each(members, memberRow)
 
-    + '<h2>Funções</h2>' + each(Object.entries(companyCargos()), cargoCard)
-    + '<div class="card"><label for="adm_cg_n">Nova função</label><div class="row nowrap">'
-    + '<input type="text" id="adm_cg_n" class="grow" maxlength="40" placeholder="Ex.: Desenvolvedor">'
+    + '<h2>Cargos</h2><p class="muted">Todo membro tem um cargo. Todos pedem e recebem tarefas; o cargo define quais categorias '
+    + 'de aparelho a pessoa atende, se cuida dos aparelhos ou só consulta e anota, e se controla o estoque.</p>'
+    + each(Object.entries(companyCargos()), cargoCard)
+    + '<div class="card"><label for="adm_cg_n">Novo cargo</label><div class="row nowrap">'
+    + '<input type="text" id="adm_cg_n" class="grow" maxlength="40" placeholder="Ex.: Recepção">'
     + '<button class="primary" id="adm_cg_add">Adicionar</button></div></div>'
 
     + '<h2>Categorias e problemas</h2>' + categoryManager()

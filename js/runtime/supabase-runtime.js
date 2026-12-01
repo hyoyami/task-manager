@@ -80,7 +80,10 @@
       // para outra pessoa seria bloqueada pelo RLS); se já existir, substitui o documento.
       set: async function (data) {
         var r = await sb.from(p.table).insert({ id: p.id, data: clone(data) });
-        if (r.error && r.error.code === '23505') r = await sb.from(p.table).update({ data: clone(data) }).eq('id', p.id);
+        // Só o id repetido (chave primária) vira update; outra unicidade (ex.: MAC do aparelho) é erro de verdade.
+        if (r.error && r.error.code === '23505' && /_pkey/.test(r.error.message || '')) {
+          r = await sb.from(p.table).update({ data: clone(data) }).eq('id', p.id);
+        }
         if (r.error) throw fail(r.error);
         echo(p.table, function (s) { if (s.match(data)) s.cache.set(p.id, clone(data)); else s.cache.delete(p.id); });
       },

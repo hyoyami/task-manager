@@ -15,6 +15,57 @@ const materials = () => Object.values(state.stock).sort((a, b) => String(a.name)
 /** Saldo abaixo (ou igual) do mínimo? */
 const belowMin = (m) => (m.min || 0) > 0 && (m.qty || 0) <= m.min;
 
+// ---------- Indicadores (padrão dos sistemas de estoque: consumo, cobertura em dias e faixa de risco) ----------
+const STOCK_WINDOW = 30; // dias usados para o consumo médio
+
+/**
+ * Consumo dos últimos 30 dias: total usado, média por dia, quantos dias o saldo ainda dura (cobertura),
+ * em quantos dias chega ao mínimo, uso por dia (para o gráfico) e o maior saldo do período (escala da barra).
+ */
+function stockStats(m, now = Date.now()) {
+  const today = startOfDay(now);
+  const since = today - (STOCK_WINDOW - 1) * DAY;
+  const moves = m.moves || [];
+  const daily = Array.from({ length: STOCK_WINDOW }, (_, i) => ({ day: since + i * DAY, q: 0 }));
+  let used = 0;
+  for (const x of moves) {
+    if (x.k !== 'out' || x.t < since) continue;
+    used += x.q;
+    const i = Math.floor((startOfDay(x.t) - since) / DAY);
+    if (daily[i]) daily[i].q += x.q;
+  }
+  // Material novo: a média conta só os dias desde o cadastro (senão subestima o consumo).
+  const days = Math.max(1, Math.min(STOCK_WINDOW, Math.ceil((now - (m.created || now)) / DAY)));
+  const perDay = used / days;
+  const qty = m.qty || 0;
+  const cover = perDay > 0 ? qty / perDay : Infinity;
+  const toMin = (m.min || 0) > 0 && perDay > 0 ? Math.max(0, (qty - m.min) / perDay) : Infinity;
+  // Saldo ao longo do tempo (do fim para o começo) para achar o maior saldo recente.
+  let bal = qty;
+  let peak = qty;
+  for (const x of moves.slice().reverse()) {
+    if (x.t < since) break;
+    bal += x.k === 'in' ? -x.q : x.q;
+    peak = Math.max(peak, bal);
+  }
+  return { used, perDay, cover, toMin, daily, peak, outs: moves.filter((x) => x.k === 'out' && x.t >= since).length };
+}
+
+/** Faixa de risco: zerado, urgente (no mínimo ou dura ≤ 7 dias), atenção (perto do mínimo ou ≤ 15 dias), saudável. */
+const STOCK_LEVELS = {
+  zero: { label: 'Zerado', icon: '✕', rank: 0 },
+  urgent: { label: 'Repor já', icon: '!', rank: 1 },
+  watch: { label: 'Atenção', icon: '◐', rank: 2 },
+  ok: { label: 'Saudável', icon: '✓', rank: 3 },
+};
+function stockLevel(m, st = stockStats(m)) {
+  const qty = m.qty || 0;
+  if (qty <= 0) return 'zero';
+  if (belowMin(m) || st.cover <= 7) return 'urgent';
+  if (((m.min || 0) > 0 && qty <= m.min * 1.5) || st.cover <= 15) return 'watch';
+  return 'ok';
+}
+
 /** "12 L", "3,5 un". */
 const fmtQty = (n, unit) => String(Math.round((n || 0) * 100) / 100).replace('.', ',') + (unit ? ' ' + unit : '');
 

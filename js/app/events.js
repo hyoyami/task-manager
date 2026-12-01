@@ -83,11 +83,14 @@ async function onChange(e) {
     } else if (x.id === 'selEmp') {
       ui.agendaEmp = x.value;
       render();
-    } else if (x.id === 'f_v') {
-      $('#f_kbox').innerHTML = problemPicker(x.value);
-      $('#f_ebox').innerHTML = employeePicker(x.value);
-      $('#f_rbox').innerHTML = recurrencePicker(x.value);
-      $('#f_p').disabled = false;
+    } else if (x.id === 'stf_s') {
+      ui.stockSort = x.value;
+      render();
+    } else if (x.id === 'tm_k') {
+      $('#tm_sbox').hidden = x.value !== 'etapas';
+      $('#tm_rbox').hidden = x.value !== 'periodica';
+    } else if (x.id === 'f_v' || x.id === 'f_mod' || x.id === 'f_cg') {
+      refreshNewTaskForm(x.id);
     } else if (/^pa_[dse]$/.test(x.id)) {
       partialAbsenceImpact();
     } else if (x.id === 'p_nb') {
@@ -95,12 +98,12 @@ async function onChange(e) {
       if (box) box.hidden = x.checked;
     } else if (x.id === 'f_rc') {
       setRecurrenceOn(x.checked);
-    } else if (x.classList.contains('m-role')) {
-      await setMemberRole(x.dataset.id, x.value);
-      say(nameOf(x.dataset.id) + ' agora é ' + ROLE_LABEL[x.value] + '.');
+    } else if (x.classList.contains('cg-perm')) {
+      await setCargoPermission(x.dataset.cargo, x.dataset.perm === 'manage' ? { devAccess: x.checked ? 'manage' : 'log' } : { stock: x.checked });
+      say('Permissões do cargo salvas.');
     } else if (x.classList.contains('m-cargo') && x.value) {
       await setMemberCargo(x.dataset.id, x.value);
-      say('Função de ' + nameOf(x.dataset.id) + ' alterada.');
+      say('Cargo de ' + nameOf(x.dataset.id) + ': ' + (companyCargos()[x.value]?.n || '') + '.');
     } else if (x.classList.contains('cg-cat')) {
       await toggleCargoCategory(x.dataset.cargo, x.dataset.cgcat, x.checked);
     } else if (x.classList.contains('psel')) {
@@ -140,6 +143,7 @@ function initEvents() {
   document.addEventListener('input', (e) => {
     saveDraft(e.target);
     if (e.target.classList?.contains('cep-input')) onCepInput(e.target);
+    if (e.target.id === 'stf_q') applyStockSearch(e.target.value);
   });
   document.addEventListener('change', (e) => saveDraft(e.target)); // selects e "manter conectado"
   document.addEventListener('keydown', onKeyDown);

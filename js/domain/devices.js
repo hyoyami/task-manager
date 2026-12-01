@@ -7,7 +7,7 @@
 const categoryOfDevice = (d) => categoryByName(d.area);
 
 /** O usuário gerencia o aparelho na Área de Trabalho? (funcionário/administrador e a categoria é da função dele) */
-const managesDevice = (profile, d) => (profile?.role === 'admin' || (profile?.role === 'func' && !logOnlyDevices(profile)))
+const managesDevice = (profile, d) => (profile?.role === 'admin' || (isMember(profile) && !logOnlyDevices(profile)))
   && canSeeCategory(profile, d.area);
 
 // ---------- Alerta de manutenção periódica ----------
@@ -22,6 +22,7 @@ const ALERT_LEAD_MAX = 30 * DAY;
  * @returns {{prob, rec, due, late}[]} do mais urgente para o menos
  */
 function periodicAlerts(d) {
+  if (isRetired(d)) return [];
   const recs = state.company?.probRec?.[d.area] || {};
   const problems = problemsOf(d.area);
   const now = Date.now();
@@ -68,16 +69,62 @@ async function updateWorkstation(patch) {
   await updateMyProfile({ ws });
 }
 
+// ---------- Identificação: MAC, nome e IP ----------
+/** Aparelho tirado de uso (desativado ou desmontado). */
+const isRetired = (d) => RETIRED_STATUSES.includes(d?.status);
+/** Aparelhos em uso da empresa. */
+const activeDevices = () => Object.values(state.devices).filter((d) => !isRetired(d));
+/** Impressora: o MAC é obrigatório (nome e IP são só a posição na prateleira). */
+const needsMac = (area) => /impressora/i.test(String(area || ''));
+
+/** "aa-bb-cc-dd-ee-ff", "AABBCCDDEEFF"… → "AA:BB:CC:DD:EE:FF"; null se não for um MAC. */
+function normalizeMac(value) {
+  const hex = String(value || '').replace(/[^0-9a-f]/gi, '').toUpperCase();
+  return hex.length === 12 && /^[0-9A-F:.\-\s]+$/i.test(String(value).trim()) ? hex.match(/../g).join(':') : null;
+}
+
+/**
+ * Valida os dados de identificação. `prev` = aparelho sendo editado/reativado (só confere o que mudou).
+ * - MAC: o que torna o aparelho único — não repete na empresa, nem com desativados/desmontados; obrigatório para impressora.
+ * - Nome e IP podem repetir (são a posição na prateleira).
+ * @returns {{error: string} | {data: {name, ip, area, mac}}}
+ */
+function checkDeviceData({ name, ip, area, mac: macText }, prev = null, { requireMac = true } = {}) {
+  name = String(name || '').trim();
+  ip = String(ip || '').trim();
+  if (!name) return { error: 'Informe o nome do aparelho.' };
+  if (!isValidIp(ip)) return { error: 'Informe um IP válido (ex.: 192.168.0.25).' };
+  const raw = String(macText || '').trim();
+  const mac = raw ? normalizeMac(raw) : '';
+  if (raw && !mac) return { error: 'MAC inválido. Use 12 dígitos hexadecimais (ex.: AA:BB:CC:DD:EE:FF).' };
+  if (!mac && requireMac && needsMac(area)) return { error: 'Informe o MAC da impressora: é ele que identifica o aparelho.' };
+  const others = Object.values(state.devices).filter((d) => d.id !== prev?.id);
+  if (mac && mac !== (prev?.mac || '')) {
+    const m = others.find((d) => d.mac === mac);
+    if (m) return { error: 'O MAC ' + mac + ' já é do aparelho ' + m.name + ' (' + m.area + (isRetired(m) ? ', ' + m.status.toLowerCase() : '') + '). Cada MAC só pode estar em um aparelho.' };
+  }
+  return { data: { name, ip, area, mac } };
+}
+
+/** Erro do banco por MAC repetido (índice único) → mensagem amigável. */
+const macTaken = (err) => /devices_company_mac|duplicate key|unique/i.test(String(err?.message || err));
+
 // ---------- Aparelhos ----------
-async function createDevice({ name, ip, area }) {
+async function createDevice({ name, ip, area, mac = '' }) {
   const ref = newDoc('devices');
   const now = Date.now();
   const device = {
-    id: ref.id, company: state.me.company, owner: state.uid, name, ip, area, status: 'Operacional', created: now,
-    log: [{ t: now, x: 'Aparelho cadastrado (IP ' + ip + ')' }],
+    id: ref.id, company: state.me.company, owner: state.uid, name, ip, area, ...(mac ? { mac } : {}), status: 'Operacional', created: now,
+    log: [{ t: now, x: 'Aparelho cadastrado (IP ' + ip + (mac ? ' · MAC ' + mac : '') + ')' }],
   };
   state.devices[device.id] = state.myDevices[device.id] = device;
-  await ref.set(device);
+  try {
+    await ref.set(device);
+  } catch (err) {
+    delete state.devices[device.id];
+    delete state.myDevices[device.id];
+    throw macTaken(err) ? new Error('Esse MAC já está cadastrado em outro aparelho da empresa.') : err;
+  }
 }
 
 /**
@@ -85,7 +132,7 @@ async function createDevice({ name, ip, area }) {
  * As tarefas abertas ligadas a ele (que o usuário pediu ou executa) passam a mostrar os dados novos.
  * Devolve false se nada mudou.
  */
-async function updateDeviceData(id, { name, ip, area }) {
+async function updateDeviceData(id, { name, ip, area, mac = '' }) {
   const d = state.devices[id];
   if (!d) return false;
   const changes = [];
@@ -93,6 +140,7 @@ async function updateDeviceData(id, { name, ip, area }) {
   if (name !== d.name) { changes.push('nome "' + d.name + '" → "' + name + '"'); patch.name = name; }
   if (ip !== (d.ip || '')) { changes.push('IP ' + (d.ip || '—') + ' → ' + ip); patch.ip = ip; }
   if (area !== d.area) { changes.push('categoria ' + d.area + ' → ' + area); patch.area = area; }
+  if (mac !== (d.mac || '')) { changes.push('MAC ' + (d.mac || '—') + ' → ' + (mac || '—')); patch.mac = mac; }
   if (!changes.length) return false;
   await addDeviceLog(id, 'Dados alterados: ' + changes.join('; ') + ' (por ' + nameOf(state.uid) + ')', patch);
   // Na organização de quem editou: sai do grupo da categoria antiga e vai para o da nova (criado, se não houver).
@@ -115,6 +163,42 @@ async function updateDeviceData(id, { name, ip, area }) {
   return true;
 }
 
+// ---------- Tirar de uso: desativar, voltar a uso, desmontar ----------
+/** Tarefas em andamento/na fila do aparelho (impedem desativar). As periódicas programadas não contam. */
+const openDeviceTasks = (id) => allTasks().filter((t) => t.dev === id && !FINISHED.includes(t.status) && t.status !== 'programada');
+
+/**
+ * Desativa o aparelho: sai da Área de Trabalho, dos seletores e dos alertas (o MAC continua dele).
+ * As periódicas programadas do aparelho são encerradas (as de outra pessoa, no navegador dela — activateDueTasks).
+ */
+async function deactivateDevice(id, reason = '') {
+  const d = state.devices[id];
+  if (!d || isRetired(d)) return;
+  if (openDeviceTasks(id).length) throw new Error('Conclua ou cancele as tarefas abertas deste aparelho antes de desativá-lo.');
+  for (const t of allTasks().filter((x) => x.dev === id && x.status === 'programada' && (x.emp === state.uid || x.req === state.uid))) {
+    await commitTask(t.id, { status: 'cancelada' }, 'Aparelho desativado: manutenção periódica encerrada');
+  }
+  await addDeviceLog(id, 'Status: ' + (d.status || 'Operacional') + ' → Desativado (por ' + nameOf(state.uid) + ')' + (reason ? ' — ' + reason : ''),
+    { status: 'Desativado', retiredAt: Date.now() });
+  if (Array.isArray(state.me?.ws?.layout)) await saveLayout(myLayoutCopy());
+}
+
+/** Desativado volta a uso (nome/IP podem ser atualizados, se mudou de posição). */
+async function reactivateDevice(id, { name, ip }) {
+  const d = state.devices[id];
+  if (!d || d.status !== 'Desativado') return;
+  const changes = [name !== d.name && 'nome "' + d.name + '" → "' + name + '"', ip !== (d.ip || '') && 'IP ' + (d.ip || '—') + ' → ' + ip].filter(Boolean);
+  await addDeviceLog(id, 'Status: Desativado → Operacional (voltou a uso, por ' + nameOf(state.uid) + ')' + (changes.length ? ' — ' + changes.join('; ') : ''),
+    { status: 'Operacional', name, ip, retiredAt: null });
+}
+
+/** Desativado → Desmontado (definitivo; fica só o histórico). */
+async function dismantleDevice(id, reason = '') {
+  const d = state.devices[id];
+  if (!d || d.status !== 'Desativado') return;
+  await addDeviceLog(id, 'Status: Desativado → Desmontado (por ' + nameOf(state.uid) + ')' + (reason ? ' — ' + reason : ''), { status: 'Desmontado' });
+}
+
 async function deleteDevice(id) {
   delete state.myDevices[id];
   delete state.devices[id];
@@ -133,11 +217,15 @@ async function addDeviceNoteAsMember(id, text) {
   if (old && entry) state.devices[id] = { ...old, log: [...(old.log || []), entry] }; // na hora, antes do tempo real
 }
 
-/** Acrescenta uma linha ao log do aparelho (e aplica `patch`, ex.: status). */
-async function addDeviceLog(id, text, patch = {}) {
+/**
+ * Acrescenta uma linha ao log do aparelho (e aplica `patch`, ex.: status).
+ * `taskIds`: tarefas que geraram a linha (`tasks` no registro) — saem do log se a tarefa for cancelada.
+ */
+async function addDeviceLog(id, text, patch = {}, taskIds = null) {
   const old = state.devices[id];
   if (!old) return;
-  const updated = { ...old, ...patch, log: [...(old.log || []), { t: Date.now(), x: text }] };
+  const entry = { t: Date.now(), x: text, ...(taskIds?.length ? { tasks: taskIds } : {}) };
+  const updated = { ...old, ...patch, log: [...(old.log || []), entry] };
   state.devices[id] = updated;
   if (state.myDevices[id]) state.myDevices[id] = updated;
   await doc('devices/' + id).update({ ...patch, log: updated.log });

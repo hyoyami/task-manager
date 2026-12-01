@@ -35,7 +35,7 @@ function viewAccount() {
     + '<label>Nova senha</label><input type="password" id="pw_n" autocomplete="new-password">'
     + '<p><button class="small primary" id="pw_go">Alterar senha</button></p></div>'
     + when(isEmployee(), '<p class="row"><button class="small" data-go="folgas">Horário de trabalho e folgas</button>'
-      + when(state.me.role === 'func' && !logOnlyDevices(), '<button class="small" data-go="wcfg">Configurações de trabalho</button>') + '</p>')
+      + when(isMember(state.me) && !logOnlyDevices(), '<button class="small" data-go="wcfg">Configurações de trabalho</button>') + '</p>')
     + '<div class="card danger-zone"><b>Excluir conta</b>'
     + (ownsCompany()
       ? '<p class="muted">Você é o administrador de <b>' + esc(state.company?.name || 'uma empresa') + '</b>. '

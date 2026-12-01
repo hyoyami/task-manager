@@ -30,14 +30,15 @@ function menuHtml() {
   const active = isActiveMember();
   let h = '<div class="row nowrap menu-profile">' + avatar(me.id, me.name, 42)
     + '<div><b>' + esc(me.name) + '</b><div class="muted">'
-    + (active ? esc(ROLE_LABEL[me.role] || '') + ' · ' + esc(state.company.name) : 'Sem empresa') + '</div></div></div>'
+    + (active ? esc(cargoName(me)) + ' · ' + esc(state.company.name) : 'Sem empresa') + '</div></div></div>'
     + '<div class="menu-list">'
     + when(!active, item('onboarding', 'Entrar em uma empresa'))
     + when(active, item('tutoriais', 'Tutoriais')) + item('perfil', 'Configurações da conta')
-    + when(active && state.me.role === 'func' && !logOnlyDevices(), item('wcfg', 'Configurações de trabalho'))
+    + when(active && isMember(state.me) && !logOnlyDevices(), item('wcfg', 'Configurações de trabalho'))
     + when(active && isAdmin(), item('estoque', 'Estoque'))
     + when(active && isEmployee(), item('folgas', 'Horário de trabalho e folgas'))
     + when(active && isAdmin(), item('empresa', 'Empresa: membros e convites'))
+    + when(active && isAdmin(), item('tmodels', 'Configurar tarefas'))
     + '<button class="menu-item" data-sw="1">Trocar de conta</button>';
   if (ui.accountSwitcher) {
     const others = savedAccounts().filter((a) => a.id !== state.uid);

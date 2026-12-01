@@ -620,6 +620,12 @@ main.wide { max-width: 1180px; }
 .device-icon img { width: 96px; height: 96px; object-fit: contain; }
 .device-icon .emoji { font-size: 76px; line-height: 1; }
 .device-ip { font-weight: 700; font-size: 17px; }
+.device-mac { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; color: var(--muted); letter-spacing: .02em; }
+.device-mac.missing { color: var(--warning); font-family: inherit; font-weight: 600; }
+.device-card.retired { opacity: .72; border-style: dashed; }
+.device-card.retired .device-icon { filter: grayscale(1); }
+.retired-group { margin-top: 24px; }
+.retired-box { border-style: dashed; }
 .device-status { color: var(--muted); font-weight: 600; margin-top: 4px; }
 .device-meta { font-size: 12px; margin-top: 6px; }
 .device-card button { margin-top: 10px; }
@@ -768,8 +774,75 @@ main.wide { max-width: 1180px; }
 }
 
 /* ---------- Estoque ---------- */
-.material.low { border-left: 4px solid var(--danger); }
-.material-qty { font-size: 18px; margin: 4px 0; }
-.material-qty b { font-variant-numeric: tabular-nums; }
+/* Faixas de risco (sempre com ícone + texto): zerado/repor = perigo, atenção = aviso, saudável = sucesso. */
+.material { border-left: 4px solid var(--border); }
+.material.lvl-zero, .material.lvl-urgent { border-left-color: var(--danger); }
+.material.lvl-watch { border-left-color: var(--warning); }
+.material.lvl-ok { border-left-color: var(--success); }
+.material-grid { display: grid; gap: 12px; }
+.material-grid > .card { margin: 0; }
+@media (min-width: 760px) { .material-grid { grid-template-columns: 1fr 1fr; } }
+.material-name { font-size: 16px; }
+.material-qty { margin: 6px 0 8px; display: flex; align-items: baseline; gap: 4px; }
+.material-qty b { font-size: 30px; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.material-last { margin-top: 8px; font-size: 13px; }
+.lvl-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
+.lvl-chip span { font-weight: 800; }
+.lvl-chip.lvl-zero, .lvl-chip.lvl-urgent { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
+.lvl-chip.lvl-watch { background: color-mix(in srgb, var(--warning) 16%, transparent); color: var(--warning); }
+.lvl-chip.lvl-ok { background: color-mix(in srgb, var(--success) 15%, transparent); color: var(--success); }
+/* Barra do saldo com a marca do mínimo */
+.gauge { position: relative; height: 10px; border-radius: 999px; background: var(--accent-soft); overflow: visible; }
+.gauge-fill { position: absolute; inset: 0 auto 0 0; border-radius: 999px; min-width: 4px; }
+.gauge-fill.lvl-zero, .gauge-fill.lvl-urgent { background: var(--danger); }
+.gauge-fill.lvl-watch { background: var(--warning); }
+.gauge-fill.lvl-ok { background: var(--success); }
+.gauge-min { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--text); border-radius: 1px; }
+.gauge-scale { display: flex; justify-content: space-between; font-size: 11px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+/* Mini indicadores */
+.facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; }
+.fact { background: var(--free); border: 1px solid var(--border); border-radius: 10px; padding: 6px 8px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.fact span { font-size: 11px; }
+.fact b { font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Uso por dia (uma série) */
+.usage-bars { display: flex; align-items: flex-end; gap: 2px; height: 36px; padding-top: 2px; border-bottom: 1px solid var(--border); }
+.usage-bars.tall { height: 90px; }
+.usage-bars .ub { flex: 1; height: 100%; display: flex; align-items: flex-end; cursor: default; }
+.usage-bars .ub i { display: block; width: 100%; background: var(--accent); border-radius: 3px 3px 0 0; opacity: .75; }
+.usage-bars .ub:hover i { opacity: 1; }
+.usage-empty { font-size: 13px; padding: 6px 0; }
+/* Números do topo */
+.kpi-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 12px 0; }
+@media (min-width: 640px) { .kpi-grid { grid-template-columns: repeat(4, 1fr); } }
+.kpi-tile { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 2px; }
+.kpi-tile b { font-size: 24px; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.kpi-tile span { color: var(--muted); font-size: 12px; }
+.kpi-tile.lvl-urgent b { color: var(--danger); }
+.kpi-tile.lvl-watch b { color: var(--warning); }
+/* Busca, ordenação e filtros */
+.stock-toolbar { display: flex; gap: 8px; margin: 8px 0; }
+.stock-toolbar input { margin: 0; min-width: 0; }
+.chips { gap: 6px; margin-bottom: 12px; }
+.chip.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.chip.on .muted { color: inherit; opacity: .75; }
+/* Movimentações (razão de estoque) */
+.ledger-row { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.ledger-row:last-child { border-bottom: 0; }
+.ledger-main { flex: 1; min-width: 0; font-size: 14px; }
+.ledger-q { text-align: right; display: flex; flex-direction: column; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ledger-q span { font-size: 11px; }
+.mv { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 14px; }
+.mv.mv-in { background: color-mix(in srgb, var(--success) 15%, transparent); color: var(--success); }
+.mv.mv-out { background: var(--accent-soft); color: var(--text); }
+b.mv-in, .ledger-q.mv-in { color: var(--success); }
 .tag-warn { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
 .stock-alert { border-left: 4px solid var(--danger); }
+
+/* Tarefa por etapas */
+.steps-box { margin: 6px 0; }
+ol.steps { margin: 4px 0 0; padding-left: 22px; }
+ol.steps li { margin: 2px 0; }
+ol.steps li.done { color: var(--muted); }
+ol.steps li.current { font-weight: 700; }
+.model-summary { margin: 8px 0; }
+.model-card .row.actions { margin-top: 8px; }

@@ -29,14 +29,28 @@ function companyCargos(company = state.company) {
     ? { ...company.cargos } : { ti: { n: CARGOS.ti.n, cats: CARGOS.ti.cats.map((c) => c.name) } };
   Object.entries(CARGO_PRESETS).forEach(([key, p]) => {
     const { periodic, ...flags } = p;
-    base[key] = { ...flags, ...(base[key] || {}), devAccess: p.devAccess, stock: p.stock, builtin: true,
-      periodic: { ...periodic, ...(base[key]?.periodic || {}) } };
+    const saved = base[key] || {};
+    base[key] = { ...flags, ...saved, devAccess: p.devAccess, stock: p.stock, builtin: true,
+      n: !saved.n || saved.n === OLD_TI_NAME ? p.n : saved.n,
+      ...(periodic ? { periodic: { ...periodic, ...(saved.periodic || {}) } } : {}) };
   });
+  // Cargos criados pelo administrador: por padrão cuidam dos aparelhos das suas categorias (como a Manutenção) e
+  // não têm estoque — o administrador muda isso no cartão do cargo.
+  Object.values(base).forEach((c) => { if (!c.builtin) { c.devAccess = c.devAccess || 'manage'; c.stock = !!c.stock; } });
   return base;
 }
 
-/** Cargo (função) do perfil — só funcionário tem cargo. */
-const cargoOf = (profile) => (profile?.role === 'func' ? companyCargos()[profile.ws?.cargo] || null : null);
+/** É membro (não administrador)? Inclui o antigo papel "sol". Todo membro precisa de um cargo. */
+const isMember = (profile) => profile?.role === 'func' || profile?.role === 'sol';
+
+/** Cargo do perfil — todo membro (não administrador) tem um. */
+const cargoOf = (profile) => (isMember(profile) ? companyCargos()[profile.ws?.cargo] || null : null);
+
+/** Membro sem cargo válido: precisa escolher antes de usar o sistema. */
+const needsCargo = (profile = state.me) => isMember(profile) && !cargoOf(profile);
+
+/** "Manutenção", "Impressão"… ou "Administrador". */
+const cargoName = (profile) => (profile?.role === 'admin' ? 'Administrador' : cargoOf(profile)?.n || 'Sem cargo');
 
 /** Cargo com aparelhos só para consulta e anotação (ex.: Impressão): sem Área de Trabalho. */
 const logOnlyDevices = (profile = state.me) => cargoOf(profile)?.devAccess === 'log';
@@ -51,9 +65,9 @@ function companyCategories(company = state.company) {
   return [...CARGOS.ti.cats, ...own].filter((c) => !hidden.includes(c.name)).map((c) => ({ ...c, id: c.name }));
 }
 
-/** A pessoa enxerga a categoria? Admin e solicitante: todas; funcionário: as da sua função. */
+/** A pessoa enxerga/atende a categoria? Admin: todas; membro: as do seu cargo. */
 function canSeeCategory(profile, cat) {
-  if (!profile || profile.role !== 'func') return true;
+  if (!profile || !isMember(profile)) return true;
   const cargo = companyCargos()[profile.ws?.cargo];
   return !cargo || (cargo.cats || []).includes(cat);
 }
@@ -73,7 +87,8 @@ function problemsOf(area) {
 }
 
 /** Funcionários (e o administrador) que atendem aparelhos da categoria. */
-const eligibleEmployees = (area) => employees().filter((p) => canSeeCategory(p, area));
+/** Quem atende um pedido de manutenção do aparelho: cargos que cuidam dos aparelhos da categoria e o administrador. */
+const eligibleEmployees = (area) => taskAudience({ dev: true, area });
 
 // ---------- Alterações da empresa (administrador) ----------
 async function updateCompany(patch) {
@@ -154,8 +169,15 @@ const cargoKey = (name) => name.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/
 async function addCargo(name) {
   const key = cargoKey(name);
   const cargos = companyCargos();
-  if (!key || cargos[key]) throw new Error('Essa função já existe.');
-  await updateCompany({ cargos: { ...cargos, [key]: { n: name, cats: [] } } });
+  if (!key || cargos[key]) throw new Error('Esse cargo já existe.');
+  await updateCompany({ cargos: { ...cargos, [key]: { n: name, cats: [], devAccess: 'manage', stock: false } } });
+}
+
+/** Permissões de um cargo criado pelo administrador (os de fábrica são fixos). */
+async function setCargoPermission(key, patch) {
+  const cargos = companyCargos();
+  if (!cargos[key] || cargos[key].builtin) return;
+  await updateCompany({ cargos: { ...cargos, [key]: { ...cargos[key], ...patch } } });
 }
 
 /** Liga/desliga a categoria na função. */
@@ -181,7 +203,7 @@ const membersWithCargo = (key) => Object.values(state.profiles).filter((p) => p.
 function cargoPeriodicTargets(key) {
   const per = companyCargos()[key]?.periodic;
   if (!per) return { all: [], missing: [] };
-  const all = Object.values(state.devices).filter((d) => d.area === per.cat);
+  const all = activeDevices().filter((d) => d.area === per.cat);
   const has = (d) => allTasks().some((t) => t.dev === d.id && t.preset === per.prob && !FINISHED.includes(t.status));
   return { all, missing: all.filter((d) => !has(d)) };
 }
@@ -208,6 +230,7 @@ async function createCargoPeriodic(key, { n, u, dur, emp }) {
       id: ref.id, company: state.me.company, title: 'Manutenção: ' + per.prob, desc: per.prob + ' — ' + d.name,
       prio: 'alta', dur, emp, req: state.uid, status: 'programada', created: now, want: now, start: null, initial: null,
       dev: d.id, devName: d.name, devArea: d.area, devIp: d.ip || '', tipo: 'manutencao', preset: per.prob, rec: per.rec,
+      cargo: key, kind: 'periodica', // tarefa do cargo (ex.: Impressão), mesmo vinculada à impressora
       hist: [{ t: now, x: 'Tarefa criada (periódica padrão do cargo ' + cargos[key].n + ')' },
         { t: now, x: 'Manutenção periódica: ' + recurrenceLabel(per.rec) }],
     });
@@ -243,14 +266,16 @@ async function joinWithInvite(code) {
 const updateMember = (id, patch) => doc('profiles/' + id).update(patch);
 
 async function acceptMember(id, role, cargo) {
-  await updateMember(id, { status: 'active', role, ...(role === 'func' && cargo ? { ws: { ...(state.joinRequests.find((p) => p.id === id)?.ws || {}), cargo, setup: true } } : {}) });
+  await updateMember(id, { status: 'active', role: 'func', ...(cargo ? { ws: { ...(state.joinRequests.find((p) => p.id === id)?.ws || {}), cargo, setup: true } } : {}) });
   notify(id, 'Seu pedido para entrar em ' + state.company.name + ' foi aceito. Bem-vindo(a)!');
 }
 
 const rejectMember = (id) => updateMember(id, { company: null, status: null });
 const removeMember = (id) => updateMember(id, { company: null, status: null });
-const setMemberRole = (id, role) => updateMember(id, { role });
-const setMemberCargo = (id, cargo) => updateMember(id, { ws: { ...(state.profiles[id]?.ws || {}), cargo, setup: true } });
+const setMemberRole = (id, role) => updateMember(id, { role }); // (sem uso na tela: só há membro e administrador)
+/** Muda o cargo do membro (o antigo "solicitante" vira membro comum ao ganhar um cargo). */
+const setMemberCargo = (id, cargo) => updateMember(id, { ...(state.profiles[id]?.role === 'sol' ? { role: 'func' } : {}),
+  ws: { ...(state.profiles[id]?.ws || {}), cargo, setup: true } });
 
 // ---------- Convites ----------
 function newInviteCode() {
@@ -258,9 +283,10 @@ function newInviteCode() {
   return [...bytes].map((b) => b.toString(36).padStart(2, '0')).join('').slice(0, 20);
 }
 
-async function createInvite(role) {
+/** Convite por cargo: quem entra pelo link vira membro já com esse cargo. */
+async function createInvite(cargo) {
   const code = newInviteCode();
-  await doc('invites/' + code).set({ company: state.company.id, role, by: state.uid, created: Date.now() });
+  await doc('invites/' + code).set({ company: state.company.id, role: 'func', cargo, by: state.uid, created: Date.now() });
   return code;
 }
 

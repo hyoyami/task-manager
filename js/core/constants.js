@@ -4,9 +4,11 @@
 'use strict';
 
 /** Papéis: admin (cria a empresa, aprova membros; também pede e executa tarefas), func e sol. */
-const ROLE_LABEL = { admin: 'Administrador', func: 'Funcionário', sol: 'Solicitante' };
+/** Papéis: administrador e membro (todo membro tem um cargo). 'sol' = antigo "solicitante", tratado como membro. */
+const ROLE_LABEL = { admin: 'Administrador', func: 'Membro', sol: 'Membro' };
 /** Papéis que o administrador pode atribuir aos membros. */
-const ASSIGNABLE_ROLES = ['sol', 'func'];
+/** Nome antigo do cargo de fábrica "ti" (empresas que já o tinham gravado passam a ver "Manutenção"). */
+const OLD_TI_NAME = 'TI (Técnico de informática)';
 
 const PRIORITY_ORDER = { alta: 0, neutra: 1, baixa: 2 };
 const PRIORITY_LABEL = { alta: 'Alta', neutra: 'Neutra', baixa: 'Baixa' };
@@ -54,7 +56,15 @@ const DEVICE_STATUS_STYLE = {
   'Inoperante': { color: '#ef4444', label: 'inoperante' },
   'Em manutenção': { color: '#f59e0b', label: 'em manutenção' },
   'Fora de uso': { color: '#ef4444', label: 'fora de uso' },
+  'Desativado': { color: '#94a3b8', label: 'desativado' },
+  'Desmontado': { color: '#64748b', label: 'desmontado' },
 };
+/**
+ * Aparelho tirado de uso (fica no histórico, fora da Área de Trabalho e dos seletores).
+ * Desativado → pode voltar a uso ou ser desmontado; Desmontado é definitivo.
+ * Liberam o nome e o IP para outro aparelho; o MAC continua sendo dele.
+ */
+const RETIRED_STATUSES = ['Desativado', 'Desmontado'];
 
 /** Disponibilidade exibida na aba Equipe. */
 const AVAILABILITY = {
@@ -69,7 +79,7 @@ const AVAILABILITY = {
  */
 const CARGOS = {
   ti: {
-    n: 'TI (Técnico de informática)',
+    n: 'Manutenção',
     cats: [
       { name: 'Impressora', icon: '🖨️' },
       { name: 'Computador', icon: '💻' },
@@ -87,11 +97,13 @@ const DEFAULT_CATEGORY_ICON = '📦';
 
 /** Problemas de manutenção de fábrica, por categoria (o funcionário pode editar). */
 /**
- * Cargos de fábrica além do TI (existem em toda empresa; não podem ser excluídos).
+ * Cargos de fábrica (existem em toda empresa; não podem ser excluídos). A chave "ti" é o antigo "TI": hoje "Manutenção".
+ *   devAccess 'manage' = Área de Trabalho (cadastra, edita e organiza aparelhos);
  *   devAccess 'log' = vê os aparelhos na aba Aparelhos só para consultar e anotar no log (sem Área de Trabalho);
  *   stock = tem a aba Estoque; periodic = tarefa periódica padrão por aparelho da categoria.
  */
 const CARGO_PRESETS = {
+  ti: { n: 'Manutenção', cats: CARGOS.ti.cats.map((c) => c.name), devAccess: 'manage', stock: false },
   impressao: {
     n: 'Impressão', cats: ['Impressora'], devAccess: 'log', stock: true,
     periodic: { prob: 'Reabastecer Tinta', cat: 'Impressora', rec: { n: 15, u: 'd' }, dur: 15 },

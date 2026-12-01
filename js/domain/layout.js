@@ -12,7 +12,7 @@
 'use strict';
 
 /** Aparelhos que a pessoa organiza na Área de Trabalho (os da empresa nas categorias da função dela). */
-const devicesOf = (userId) => Object.values(state.devices).filter((d) => managesDevice(state.profiles[userId], d));
+const devicesOf = (userId) => activeDevices().filter((d) => managesDevice(state.profiles[userId], d));
 const topKey = (item) => (item.type === 'group' ? 'g:' : 'd:') + item.id;
 const newGroupId = () => 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 

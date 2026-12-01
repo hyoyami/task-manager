@@ -155,7 +155,7 @@ const isEmployee = () => executes(state.me);
 /** Usuário logado pede tarefas (todos os papéis). */
 const canRequest = () => MEMBER_ROLES.includes(state.me?.role);
 /** Cuida dos aparelhos e tutoriais (Área de Trabalho): funcionário (menos cargos só-anotação) e administrador. */
-const managesDevices = () => state.me?.role === 'admin' || (state.me?.role === 'func' && !logOnlyDevices(state.me));
+const managesDevices = () => state.me?.role === 'admin' || (isMember(state.me) && !logOnlyDevices(state.me));
 /** Membro ativo de uma empresa (senão, fica na tela de entrada/aprovação). */
 const isActiveMember = () => !!(state.me?.company && state.me.status === 'active' && state.company);
 const allTasks = () => Object.values(state.tasks);

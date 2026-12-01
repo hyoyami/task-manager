@@ -2,10 +2,11 @@
 
 # TASK MANAGER
 
-**Agenda inteligente de tarefas e manutenção para equipes de suporte**
+**Agenda inteligente de tarefas, manutenção e estoque para equipes**
 
-Distribui pedidos entre quem solicita e quem executa, monta a agenda de cada funcionário sozinha
-— respeitando urgência, jornada, folgas e feriados da cidade — e mantém o histórico de cada aparelho da empresa.
+Todo mundo pede e recebe tarefas — filtradas pelo **cargo** de cada pessoa —, a agenda de cada um se monta sozinha
+(respeitando urgência, jornada, folgas e feriados da cidade), tarefas podem ser **comuns, por etapas ou periódicas**,
+cada aparelho é identificado pelo **MAC** e tem histórico completo, e o **estoque** mostra quanto tempo cada material ainda dura.
 
 [**Abrir o sistema →**](https://hyoyami.github.io/task-manager/)
 
@@ -16,7 +17,7 @@ Distribui pedidos entre quem solicita e quem executa, monta a agenda de cada fun
 
 <br>
 
-<img src="docs/img/agenda-desktop.png" alt="Agenda do funcionário no computador, com a tarefa em andamento fixada à direita" width="78%">
+<img src="docs/img/agenda-desktop.png" alt="Agenda no computador, com a tarefa em andamento fixada à direita" width="78%">
 &nbsp;
 <img src="docs/img/agenda-celular.png" alt="Agenda no celular" width="19%">
 
@@ -43,16 +44,20 @@ Distribui pedidos entre quem solicita e quem executa, monta a agenda de cada fun
 ## Visão geral
 
 O TASK MANAGER é um sistema web **multiempresa**, usado no celular (em campo) e no computador (na mesa).
-Cada empresa tem seus dados isolados. **Todo mundo pode pedir e receber tarefas** — cada pessoa tem a própria
-agenda, define a duração do que recebe e executa (iniciar, pausar, concluir com relato). O papel define o resto:
+Cada empresa tem seus dados isolados, um **administrador** e os **membros**. **Todo mundo pede e recebe tarefas** —
+cada pessoa tem a própria agenda, define a duração do que recebe e executa (iniciar, pausar, concluir com relato).
+Todo membro tem um **cargo**, que define o resto:
 
-| Papel | Além de pedir e receber tarefas |
+| Cargo | Além de pedir e receber tarefas |
 |---|---|
-| **Administrador** | Cria a empresa, cadastra aparelhos, aceita membros (ou convida por link), define papéis e funções, endereço e feriados. |
-| **Funcionário** | Tem um cargo: **TI** cuida dos aparelhos das categorias do cargo (Área de Trabalho), dos problemas e dos tutoriais; **Impressão** consulta e anota nos aparelhos, controla o **Estoque** de materiais e recebe a "Reabastecer Tinta" periódica de cada impressora. O administrador pode criar outros cargos. |
-| **Solicitante** | Acompanha os aparelhos da empresa (status e log) e pode anotar no histórico de cada um. |
+| **Manutenção** | Cuida dos aparelhos das categorias do cargo (Área de Trabalho), dos problemas e dos tutoriais. |
+| **Impressão** | Consulta e anota nos aparelhos, controla o **Estoque** de materiais e recebe a "Reabastecer Tinta" periódica de cada impressora. |
+| **Cargos criados pelo administrador** | Escolhem as categorias que atendem, se cuidam dos aparelhos ou só consultam/anotam, e se têm a aba Estoque. |
 
-A ideia central: **quem pede não precisa saber quando dá**. O solicitante descreve o problema; o funcionário só
+O **administrador** cria a empresa, aceita membros (escolhendo o cargo) ou convida por link já com o cargo, cria e
+configura cargos, cadastra aparelhos e define endereço e feriados.
+
+A ideia central: **quem pede não precisa saber quando dá**. Quem pede descreve o problema; quem vai fazer só
 informa quanto tempo leva e toca em **Aceitar** — o sistema encontra o horário, reorganiza pela urgência e avisa
 todo mundo do que mudou.
 
@@ -68,17 +73,23 @@ todo mundo do que mudou.
 - Pausou depois do expediente? O sistema oferece levar a tarefa para ser **a primeira do próximo dia**.
 
 **Tarefas**
-- Tarefa direcionada a um funcionário ou **aberta para a equipe** (o primeiro que aceitar fica com ela).
-- **Manutenção periódica**: ao concluir, a próxima já nasce marcada (a cada N dias, meses ou anos).
+- Tarefa direcionada a uma pessoa ou **aberta para a equipe** (o primeiro que aceitar fica com ela) — sempre filtrada pelo
+  **cargo**: pedidos de manutenção (com aparelho) só para quem cuida dos aparelhos; as demais, para o cargo escolhido.
+- Três tipos: **comum**, **por etapas** (conclui uma etapa de cada vez) e **periódica** (ao concluir, a próxima já nasce marcada;
+  a primeira data é escolhida por quem cria).
+- **Modelos de tarefa** por cargo, configurados pelo administrador (menu → Configurar tarefas).
 - Filtros por quem criou e por quem executa; histórico individual; notificações em tempo real.
 
 **Área de Trabalho (aparelhos)**
 - Aparelhos da empresa por categoria, com **status automático** (Inoperante → Em manutenção → Operacional) e **log** de tudo o que aconteceu.
 - Organização livre arrastando (grupos, ordem), edição de nome/IP/categoria, alerta quando uma manutenção periódica está para vencer.
+- **MAC** como identificação única da impressora (nome e IP são a posição na prateleira e podem repetir). Aparelho **desativado** sai de uso mantendo o histórico e pode voltar a uso ou ser **desmontado**.
 - Problemas pré-definidos por categoria e **tutoriais** passo a passo com fotos.
 
 **Estoque**
 - Materiais com saldo e estoque mínimo (aviso quando chega nele), entradas e usos ligados à impressora e à tarefa.
+- Barra do saldo com a marca do mínimo, **consumo médio por dia**, **quantos dias ainda dura** e quando chega ao mínimo.
+- Faixas de risco (Zerado, Repor já, Atenção, Saudável), busca, filtros, gráfico de uso dos últimos 30 dias e registro das movimentações com o saldo após cada uma.
 - Ao concluir uma tarefa, o material usado já sai do estoque.
 
 **Empresa e contas**
@@ -98,7 +109,7 @@ todo mundo do que mudou.
     <td><img src="docs/img/tarefas.png" alt="Aba Tarefas com filtros"><br><sub><b>Tarefas</b> — filtros "Criada por" e "Vinculada a"; aparelho em destaque em cada cartão.</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/img/equipe.png" alt="Aba Equipe com a disponibilidade de cada funcionário"><br><sub><b>Equipe</b> — quem está livre, ocupado (e com o quê) ou indisponível.</sub></td>
+    <td><img src="docs/img/equipe.png" alt="Aba Equipe com a disponibilidade de cada pessoa"><br><sub><b>Equipe</b> — quem está livre, ocupado (e com o quê) ou indisponível.</sub></td>
     <td><img src="docs/img/empresa.png" alt="Aba Empresa com endereço e feriados"><br><sub><b>Empresa</b> — endereço pelo CEP e feriados da cidade (administrador).</sub></td>
   </tr>
   <tr>
@@ -106,7 +117,15 @@ todo mundo do que mudou.
     <td><img src="docs/img/aparelho-log.png" alt="Janela do aparelho com status e log"><br><sub><b>Aparelho</b> — status e log automático de cada manutenção.</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/img/agenda-escuro.png" alt="Agenda no tema escuro"><br><sub><b>Tema escuro</b> — agenda de um funcionário vista pela administradora.</sub></td>
+    <td><img src="docs/img/configurar-tarefas.png" alt="Aba Configurar tarefas com modelos por cargo"><br><sub><b>Configurar tarefas</b> — modelos por cargo: comum, por etapas e periódica (administrador).</sub></td>
+    <td><img src="docs/img/nova-tarefa-etapas.png" alt="Nova tarefa a partir de um modelo por etapas"><br><sub><b>Nova tarefa pelo modelo</b> — as etapas já vêm prontas e só o cargo do modelo pode receber.</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/img/tarefa-etapas.png" alt="Tarefa por etapas em andamento"><br><sub><b>Tarefa por etapas</b> — conclui uma etapa de cada vez; a última conclui a tarefa.</sub></td>
+    <td><img src="docs/img/estoque.png" alt="Aba Estoque com indicadores, faixas de risco e movimentações"><br><sub><b>Estoque</b> — saldo, consumo por dia, quantos dias dura, faixas de risco e movimentações.</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/img/agenda-escuro.png" alt="Agenda no tema escuro"><br><sub><b>Tema escuro</b> — agenda de um membro vista pela administradora.</sub></td>
     <td align="center"><img src="docs/img/login-celular.png" alt="Tela de entrada no celular" width="45%"><br><sub><b>Entrada</b> — no celular.</sub></td>
   </tr>
 </table>
@@ -120,9 +139,9 @@ todo mundo do que mudou.
 ```mermaid
 sequenceDiagram
     autonumber
-    actor S as Solicitante
+    actor S as Quem pede
     participant A as TASK MANAGER
-    actor F as Funcionário
+    actor F as Quem executa
     S->>A: Nova tarefa (título, aparelho, problema, urgência)
     A-->>F: Notificação "nova tarefa para aceitar"
     Note over A: Aparelho vinculado → status "Inoperante"
@@ -137,6 +156,26 @@ sequenceDiagram
     A-->>S: "Tarefa concluída — relato"
 ```
 
+### Quem recebe cada tarefa
+
+```mermaid
+flowchart TD
+    N["Nova tarefa"] --> M{"Criada a partir<br/>de um modelo?"}
+    M -- sim --> C1["Pessoas do cargo do modelo<br/>+ administrador"]
+    M -- não --> D{"Tem aparelho<br/>vinculado?"}
+    D -- sim --> C2["Cargos que cuidam dos aparelhos<br/>da categoria (ex.: Manutenção)<br/>+ administrador"]
+    D -- não --> C3["Pessoas do cargo escolhido<br/>por quem criou + administrador"]
+    C1 & C2 & C3 --> E{"Escolheu alguém?"}
+    E -- sim --> F["Vai para essas pessoas aceitarem"]
+    E -- não --> G["Aberta para a equipe:<br/>o primeiro que aceitar fica com ela"]
+```
+
+A mesma regra vale no banco (`claim_task`): mesmo forçando, ninguém assume uma tarefa de outro cargo.
+
+**Tipos de tarefa:** **comum** (abre e finaliza), **por etapas** (o modelo traz as etapas; "Concluir etapa 1/4" avança
+para a próxima e a última conclui a tarefa) e **periódica** (quem cria escolhe o intervalo e a primeira data; ao concluir,
+o sistema já marca a próxima). Os modelos são criados pelo administrador em **menu → Configurar tarefas**.
+
 ### Ciclo de vida de uma tarefa
 
 ```mermaid
@@ -148,12 +187,13 @@ stateDiagram-v2
     aguardando --> cancelada: recusada / cancelada
     pendente --> agendada: abriu um horário
     agendada --> andamento: iniciar
+    andamento --> andamento: concluir etapa (por etapas)
     andamento --> pausada: pausar
     pausada --> andamento: retomar
     andamento --> concluida: concluir (com relato)
     pausada --> concluida: concluir
     agendada --> cancelada: cancelar
-    concluida --> programada: manutenção periódica
+    concluida --> programada: periódica (próxima data)
     programada --> pendente: chegou a semana da data
     concluida --> [*]
     cancelada --> [*]
@@ -161,12 +201,12 @@ stateDiagram-v2
 
 | Status | Significado |
 |---|---|
-| `aguardando` | Esperando o funcionário aceitar (ou alguém da equipe assumir, se estiver aberta). |
+| `aguardando` | Esperando quem recebeu aceitar (ou alguém do cargo assumir, se estiver aberta para a equipe). |
 | `pendente` | Aceita, mas sem horário livre na semana — entra sozinha quando abrir espaço. |
 | `agendada` | Com horário marcado na agenda. |
 | `andamento` / `pausada` | Em execução. A pausada reserva só o tempo que falta e se reajusta até ser retomada. |
 | `concluida` / `cancelada` | Encerrada (vai para o histórico). |
-| `programada` | Próxima ocorrência de uma manutenção periódica, esperando a data. |
+| `programada` | Próxima ocorrência de uma tarefa periódica (ou a primeira, com data futura), esperando a data. |
 
 ### Como a agenda encontra um horário
 
@@ -181,14 +221,14 @@ flowchart TD
     N --> B
     E -- sim --> F["Marca a tarefa no 1º horário livre"]
     F --> G["Empurra as de urgência menor<br/>que ficaram no caminho, na mesma ordem"]
-    G --> H["Avisa os solicitantes do novo horário"]
+    G --> H["Avisa quem pediu do novo horário"]
     N -. "acabou a semana" .-> P["Fica pendente até abrir espaço"]
 ```
 
 Regras que valem em toda a agenda:
 
 - **Urgência primeiro, depois a ordem de chegada.** Tarefas já iniciadas e as de urgência igual ou maior não se mexem.
-- **Nunca fora do expediente sozinho.** Só o próprio funcionário pode iniciar fora do horário — com confirmação — e
+- **Nunca fora do expediente sozinho.** Só a própria pessoa pode iniciar fora do horário — com confirmação — e
   o tempo trabalhado fora dele é registrado como hora extra.
 - **Arrastar é escolha manual:** coloca a tarefa no horário escolhido sem reorganizar o resto.
 - A agenda pode ser **vista** em qualquer data; o encaixe acontece na **semana atual**.
@@ -198,14 +238,17 @@ Regras que valem em toda a agenda:
 ```mermaid
 flowchart LR
     O(["Operacional"]) -- "tarefa aberta" --> I(["Inoperante"])
-    I -- "funcionário iniciou" --> M(["Em manutenção"])
+    I -- "iniciada" --> M(["Em manutenção"])
     M -- "concluída (sem outra aberta)" --> O
-    I -- "cancelada / recusada" --> P(["Status anterior"])
+    I -- "cancelada / recusada:<br/>registros dela saem do log" --> O
     M -- "outra tarefa aberta" --> I
+    O -- "desativar" --> X(["Desativado"])
+    X -- "voltar a uso" --> O
+    X -- "desmontar (definitivo)" --> Y(["Desmontado"])
 ```
 
 Manutenções periódicas não deixam o aparelho inoperante: ele só passa a "Em manutenção" quando o trabalho começa.
-Toda mudança (e cada relato de conclusão) fica registrada no log do aparelho; solicitantes também podem anotar no log.
+Toda mudança (e cada relato de conclusão) fica registrada no log do aparelho; quem só consulta os aparelhos também pode anotar no log.
 
 ## Arquitetura
 
@@ -213,7 +256,7 @@ Toda mudança (e cada relato de conclusão) fica registrada no log do aparelho; 
 flowchart LR
     subgraph Navegador["Navegador (celular ou computador)"]
         V["views/<br/>telas em HTML"] --> R["app/render<br/>redesenha a partir do estado"]
-        E["app/events + actions<br/>cliques, toques, arrastar"] --> D["domain/<br/>regras: agenda, tarefas,<br/>aparelhos, feriados"]
+        E["app/events + actions<br/>cliques, toques, arrastar"] --> D["domain/<br/>regras: agenda, tarefas,<br/>cargos, aparelhos, estoque"]
         D --> S["core/state<br/>estado da sessão"]
         S --> R
         D --> RT["runtime/<br/>mesma API: db, auth"]
@@ -231,8 +274,8 @@ flowchart LR
 - **Back-end trocável:** `js/runtime/` expõe a mesma API (`db`, `auth`) para o Supabase e para o modo local; as
   regras de negócio não sabem qual está em uso.
 - **Segurança no banco:** cada tabela só mostra as linhas da empresa do usuário (RLS) e gatilhos impedem, por exemplo,
-  que alguém se aprove sozinho ou mude o que não pode. Ações sensíveis (assumir tarefa aberta, entrar por convite,
-  excluir conta/empresa, anotar no log) são funções do banco.
+  que alguém se aprove sozinho ou mude o que não pode. Ações sensíveis (assumir tarefa aberta — conferindo o cargo —, entrar
+  por convite, excluir conta/empresa, anotar no log) são funções do banco, e o MAC de cada aparelho é único no banco.
 
 Detalhes do modelo de dados, das regras e das convenções do código estão em [CLAUDE.md](CLAUDE.md).
 O contexto do produto está em [PRODUCT.md](PRODUCT.md) e o sistema visual em [DESIGN.md](DESIGN.md).
@@ -293,12 +336,13 @@ confirmado.html       página do link de confirmação de e-mail
 css/styles.css        tema claro/escuro e componentes
 js/runtime/           back-end: Supabase (produção) ou local (desenvolvimento/testes)
 js/core/              utilitários, constantes e estado
-js/domain/            regras de negócio: agenda, tarefas, empresa, feriados, aparelhos, organização, login
+js/domain/            regras de negócio: agenda, tarefas, modelos de tarefa e cargos, empresa, feriados,
+                      aparelhos (MAC, desativar), estoque, organização, login
 js/views/             telas e componentes (geram HTML)
 js/app/               renderização, ações, eventos, arrastar e inicialização
 supabase/             esquema SQL e modelos de e-mail
 tests/                testes automatizados (Playwright)
-scripts/              relatório de commits (.md e PDF) e capturas de tela do README
+scripts/              relatórios (.md e PDF: commits, usuários, tarefas, aparelhos, jornada) e capturas do README
 docs/img/             imagens do README
 ```
 
@@ -306,7 +350,7 @@ docs/img/             imagens do README
 
 | Comando | O que faz |
 |---|---|
-| `python3 scripts/relatorio.py TIPO dia\|semana\|mes [--empresa NOME]` | Relatório em Markdown. Tipos: `commits` (o que foi desenvolvido), `usuarios` (desempenho de cada funcionário e pedidos de cada solicitante), `tarefas` (produtividade), `aparelhos` (manutenção e tempo parado), `jornada` (horas extras e ausências). |
+| `python3 scripts/relatorio.py TIPO dia\|semana\|mes [--empresa NOME]` | Relatório em Markdown. Tipos: `commits` (o que foi desenvolvido), `usuarios` (execução e pedidos de cada pessoa, com o cargo), `tarefas` (produtividade), `aparelhos` (manutenção e tempo parado), `jornada` (horas extras e ausências). |
 | `.venv/bin/python scripts/relatorio-pdf.py relatorios/<arquivo>.md` | Versão diagramada em PDF de qualquer relatório. |
 | `python3 scripts/relatorio.py limpar` | Apaga os relatórios com mais de 7 dias (isso também acontece sozinho sempre que um relatório é gerado). |
 | `/relatorio` (Claude Code) | Pergunta tipo, período e empresa, escreve um resumo com os pontos de atenção e salva `.md` + `.pdf` em `relatorios/` (fora do git). |

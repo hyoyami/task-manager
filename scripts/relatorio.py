@@ -278,26 +278,28 @@ def report_devices(comp, people, tasks, devices, s_ms, e_ms, titulo):
     done = [t for t in dev_tasks if t.get("status") == "concluida" and inp(finished_at(t))]
     opened = [t for t in dev_tasks if inp(t.get("created"))]
     st = Counter(d.get("status") or "Operacional" for d in devices.values())
+    retired = ("Desativado", "Desmontado")
+    in_use = [d for d in devices.values() if d.get("status") not in retired]
     down = {i: down_minutes(d, s_ms, e_ms, now_ms) for i, d in devices.items()}
 
     out = [header("aparelhos e manutenção", titulo, comp), "## Números", "",
-           table(["Aparelhos", "Operacionais", "Inoperantes", "Em manutenção", "Manutenções concluídas", "Tempo parado (corrido)"],
-                 [[len(devices), st["Operacional"], st["Inoperante"], st["Em manutenção"], len(done), hm(sum(down.values()))]]), ""]
+           table(["Aparelhos em uso", "Operacionais", "Inoperantes", "Em manutenção", "Desativados", "Manutenções concluídas", "Tempo parado (corrido)"],
+                 [[len(in_use), st["Operacional"], st["Inoperante"], st["Em manutenção"], st["Desativado"] + st["Desmontado"], len(done), hm(sum(down.values()))]]), ""]
 
     cats = sorted({d.get("area") or "—" for d in devices.values()})
-    out += ["## Status atual por categoria", "", table(["Categoria", "Aparelhos", "Operacional", "Inoperante", "Em manutenção", "Fora de uso"], [
+    out += ["## Status atual por categoria", "", table(["Categoria", "Aparelhos", "Operacional", "Inoperante", "Em manutenção", "Fora de uso", "Desativado", "Desmontado"], [
         [c] + [len([d for d in devices.values() if (d.get("area") or "—") == c])]
         + [len([d for d in devices.values() if (d.get("area") or "—") == c and (d.get("status") or "Operacional") == s])
-           for s in ("Operacional", "Inoperante", "Em manutenção", "Fora de uso")] for c in cats], right=(1, 2, 3, 4, 5)), ""]
+           for s in ("Operacional", "Inoperante", "Em manutenção", "Fora de uso") + retired] for c in cats], right=(1, 2, 3, 4, 5, 6, 7)), ""]
 
     rows = []
     for i, d in sorted(devices.items(), key=lambda kv: (-down[kv[0]], kv[1].get("name", ""))):
         n_open = len([t for t in opened if t.get("dev") == i])
         n_done = len([t for t in done if t.get("dev") == i])
         if n_open or n_done or down[i] or (d.get("status") or "Operacional") != "Operacional":
-            rows.append([d.get("name"), d.get("area"), d.get("status") or "Operacional", n_open, n_done, hm(down[i]) if down[i] else "—"])
+            rows.append([d.get("name"), d.get("mac") or "—", d.get("area"), d.get("status") or "Operacional", n_open, n_done, hm(down[i]) if down[i] else "—"])
     out += ["## Aparelhos com ocorrências no período", "", table(
-        ["Aparelho", "Categoria", "Status atual", "Chamados abertos", "Manutenções concluídas", "Tempo parado (corrido)"], rows, right=(3, 4, 5))
+        ["Aparelho", "MAC", "Categoria", "Status atual", "Chamados abertos", "Manutenções concluídas", "Tempo parado (corrido)"], rows, right=(4, 5, 6))
         if rows else "Nenhuma ocorrência com aparelhos no período.", ""]
 
     probs = Counter(t.get("preset") or "Outros (descrito)" for t in opened)
@@ -317,6 +319,8 @@ def report_devices(comp, people, tasks, devices, s_ms, e_ms, titulo):
     prob_rec = comp.get("probRec") or {}
     today = datetime.now(TZ).date()
     for i, d in devices.items():
+        if d.get("status") in retired:
+            continue
         for prob, rec in (prob_rec.get(d.get("area")) or {}).items():
             rel = [t for t in dev_tasks if t.get("dev") == i and t.get("preset") == prob]
             if any(t.get("status") not in ("concluida", "cancelada") for t in rel):
@@ -327,6 +331,13 @@ def report_devices(comp, people, tasks, devices, s_ms, e_ms, titulo):
                 rows.append([d.get("name"), prob, "Atrasada" if due < today else "Vence em breve", f"{due:%d/%m/%Y}"])
     if rows:
         out += ["## Manutenções periódicas", "", table(["Aparelho", "Problema", "Situação", "Data"], rows), ""]
+
+    # Saídas e voltas de uso no período (o MAC identifica: nome e IP podem ter sido reaproveitados).
+    moves = sorted([(h["t"], d.get("name"), d.get("mac") or "—", h["x"].split(" (por")[0].replace("Status: ", ""))
+                    for d in devices.values() for h in (d.get("log") or [])
+                    if inp(h.get("t")) and any(k in h.get("x", "") for k in ("→ Desativado", "→ Desmontado", "voltou a uso"))])
+    if moves:
+        out += ["## Desativados, desmontados e de volta a uso", "", table(["Em", "Aparelho", "MAC", "Mudança"], [[fdt(t), n, m, x] for t, n, m, x in moves]), ""]
 
     notes = sorted([(h["t"], d.get("name"), h["x"]) for d in devices.values() for h in (d.get("log") or [])
                     if h.get("x", "").startswith("Anotação") and inp(h["t"])])
@@ -414,7 +425,18 @@ def leaders(counter, fmt=str, none="nenhum", fem=False):
     joined = keys[0] if len(keys) == 1 else ", ".join(keys[:-1]) + " e " + keys[-1]
     return f"{joined} ({top}×" + (" cada)" if len(keys) > 1 else ")")
 
-ROLE = {"admin": "Administrador", "func": "Funcionário", "sol": "Solicitante"}
+CARGO_DEFAULT = {"ti": "Manutenção", "impressao": "Impressão"}
+
+
+def cargo_label(comp, p):
+    """"Administrador" ou o nome do cargo do membro (todo membro tem um; antigos sem cargo: "Sem cargo")."""
+    if (p or {}).get("role") == "admin":
+        return "Administrador"
+    key = ((p or {}).get("ws") or {}).get("cargo")
+    saved = ((comp.get("cargos") or {}).get(key) or {}).get("n")
+    if saved == "TI (Técnico de informática)":
+        saved = None
+    return saved or CARGO_DEFAULT.get(key) or "Sem cargo"
 
 
 def report_users(comp, people, tasks, devices, s_ms, e_ms, titulo):
@@ -438,7 +460,7 @@ def report_users(comp, people, tasks, devices, s_ms, e_ms, titulo):
     requesters = sorted({t.get("req") for t in created + done + canceled if t.get("req")}, key=name)
 
     out = [header("usuários", titulo, comp), "## Números", "",
-           table(["Funcionários", "Solicitantes", "Tarefas concluídas", "Tempo trabalhado", "Hora extra", "Pedidos no período"],
+           table(["Pessoas", "Pediram tarefas", "Tarefas concluídas", "Tempo trabalhado", "Hora extra", "Pedidos no período"],
                  [[len(staff), len(requesters), len(done), hm(sum(t.get("dur") or 0 for t in done)),
                    hm(sum(ot_emp.values())), len(created)]]), ""]
 
@@ -457,13 +479,13 @@ def report_users(comp, people, tasks, devices, s_ms, e_ms, titulo):
         kinds = Counter(task_kind(t) for t in mine)
         devs = Counter((dev_name(t), dev_area(t)) for t in mine if t.get("dev") or t.get("devName"))
         printers = Counter(n for (n, a) in devs.elements() if (a or "").lower() == "impressora")
-        over.append([p.get("name"), ROLE.get(p.get("role")), len(mine), hm(worked), avg([t.get("dur") or 0 for t in mine]),
+        over.append([p.get("name"), cargo_label(comp, p), len(mine), hm(worked), avg([t.get("dur") or 0 for t in mine]),
                      len(recurring), hm(ot_emp[uid]) if ot_emp[uid] else "—",
                      len([t for t in canceled if t.get("emp") == uid]), len([t for t in open_now if t.get("emp") == uid]),
                      f"{best_n[0]:%d/%m} ({best_n[1]})" if best_n else "—"])
 
-        d = [f"## Funcionário — {p.get('name')}", "",
-             f"_{ROLE.get(p.get('role'))} · jornada {p.get('start', '08:00')}–{p.get('end', '17:00')}_", ""]
+        d = [f"## Execução — {p.get('name')}", "",
+             f"_{cargo_label(comp, p)} · jornada {p.get('start', '08:00')}–{p.get('end', '17:00')}_", ""]
         if not mine:
             d += ["Nenhuma tarefa concluída no período."
                   + (f" Em aberto agora: {len([t for t in open_now if t.get('emp') == uid])}." if any(t.get('emp') == uid for t in open_now) else ""), ""]
@@ -487,8 +509,8 @@ def report_users(comp, people, tasks, devices, s_ms, e_ms, titulo):
         d += ["### Concluídas por dia", "", table(["Dia", "Concluídas", "Tempo trabalhado"],
                                                   [[fday(k), per_day[k], hm(min_day[k])] for k in sorted(per_day)], right=(1, 2)), ""]
         detail += d
-    out += ["## Funcionários — visão geral", "", table(
-        ["Funcionário", "Papel", "Concluídas", "Tempo trabalhado", "Média por tarefa", "Recorrentes", "Hora extra", "Canceladas", "Em aberto", "Recorde do dia"],
+    out += ["## Execução — visão geral", "", table(
+        ["Pessoa", "Cargo", "Concluídas", "Tempo trabalhado", "Média por tarefa", "Recorrentes", "Hora extra", "Canceladas", "Em aberto", "Recorde do dia"],
         over, right=(2, 3, 4, 5, 6, 7, 8)), ""] + detail
 
     # ===== Solicitantes =====
@@ -498,9 +520,9 @@ def report_users(comp, people, tasks, devices, s_ms, e_ms, titulo):
         got = [t for t in done if t.get("req") == uid]
         canc = [t for t in canceled if t.get("req") == uid]
         opn = [t for t in open_now if t.get("req") == uid]
-        role = ROLE.get((people.get(uid) or {}).get("role"), "—")
+        role = cargo_label(comp, people.get(uid))
         over.append([name(uid), role, len(asked), len(got), len(canc), len(opn), avg(lead(got))])
-        d = [f"## Solicitante — {name(uid)}", "", f"_{role}_", ""]
+        d = [f"## Pedidos — {name(uid)}", "", f"_{role}_", ""]
         if not (asked or got or canc):
             detail += d + ["Nenhum pedido no período.", ""]
             continue
@@ -519,8 +541,8 @@ def report_users(comp, people, tasks, devices, s_ms, e_ms, titulo):
                 [t.get("title"), STATUS.get(t.get("status")), PRIO.get(t.get("prio")),
                  name(t.get("emp")) if t.get("emp") else "Sem usuário vinculado", fdate(t["created"])] for t in opn]), ""]
         detail += d
-    out += ["## Solicitantes — visão geral", "", table(
-        ["Solicitante", "Papel", "Pedidos", "Concluídos", "Cancelados", "Abertos agora", "Tempo até concluir"],
+    out += ["## Pedidos — visão geral", "", table(
+        ["Pessoa", "Cargo", "Pedidos", "Concluídos", "Cancelados", "Abertos agora", "Tempo até concluir"],
         over, right=(2, 3, 4, 5, 6)) if over else "Nenhum pedido no período.", ""] + detail
 
     # Gráfico (o PDF desenha barras agrupadas a partir desta tabela; no .md fica a tabela).

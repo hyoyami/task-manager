@@ -30,6 +30,23 @@ INDEX = (ROOT / "index.html").as_uri() + "?backend=local"  # testes usam o banco
 TZ = ZoneInfo("America/Sao_Paulo")
 NOW = datetime(2026, 11, 11, 9, 0, tzinfo=TZ)
 
+_mac_seq = iter(range(1, 10_000))
+
+
+
+def pick_emp(pg, uid):
+    """Nova tarefa: escolhe o cargo da pessoa (tarefa escrita na hora exige o cargo) e marca quem vai fazer."""
+    sel = f'.f_e[value="{uid}"]'
+    if pg.locator(sel).count() == 0 and pg.locator("#f_cg").count():
+        cargo = pg.evaluate(f"state.profiles['{uid}']?.ws?.cargo || Object.keys(companyCargos())[0]")
+        pg.select_option("#f_cg", cargo)
+        pg.wait_for_selector(sel, state="attached")
+    pg.check(sel)
+
+def fake_mac(area):
+    """MAC único para impressora (obrigatório); vazio para as outras categorias."""
+    return "02:00:00:00:%02X:%02X" % divmod(next(_mac_seq), 256) if "Impressora" in area else ""
+
 
 def ms(h, m=0, day=11):
     return int(datetime(2026, 11, day, h, m, tzinfo=TZ).timestamp() * 1000)
@@ -130,7 +147,7 @@ class Run:
         pg.fill("#a_p", "123456")
         pg.check("#a_k")
         self.click("#a_go")
-        pg.wait_for_selector("nav button, #ob_cn, #ob_cancel")
+        pg.wait_for_selector("nav button, #ob_cn, #ob_cancel, #w_c")
         self.wait(250)
 
     def fill_address(self, prefix="ob", cep="01001000", num="100"):
@@ -149,18 +166,26 @@ class Run:
             self.pg.select_option("#dv_a", area)
             self.pg.fill("#dv_n", dev_name)
             self.pg.fill("#dv_i", ip)
+            self.pg.fill("#dv_m", fake_mac(area))
             self.click("#dv_add")
         if not devices:
             self.pg.check("#cs_skip")
         self.click("#cs_done")
         self.pg.wait_for_selector("nav button")
 
-    def invite(self, role):
-        """Gera um link de convite na aba Empresa (administrador) e devolve a URL."""
+    def invite(self, kind="func"):
+        """Link de convite (aba Empresa, administrador) para um cargo. "func" = Manutenção (chave "ti");
+        "sol" = o antigo solicitante: cargo "Atendimento" (só consulta/anota nos aparelhos, sem estoque), criado se preciso."""
+        cargo = {"func": "ti", "sol": "atendimento"}.get(kind, kind)
         self.tab("empresa")
-        self.pg.select_option("#adm_ir", role)
+        if cargo == "atendimento" and not self.pg.evaluate("!!state.company.cargos?.atendimento"):
+            self.pg.fill("#adm_cg_n", "Atendimento")
+            self.click("#adm_cg_add")
+            self.pg.uncheck('.cg-perm[data-cargo="atendimento"][data-perm="manage"]')  # só consulta e anota
+            self.wait(200)
+        self.pg.select_option("#adm_ic", cargo)
         self.click("#adm_inv")
-        code = self.pg.evaluate(f"Object.entries(state.invites).find(([k, v]) => v.role === '{role}')[0]")
+        code = self.pg.evaluate(f"Object.entries(state.invites).find(([k, v]) => v.cargo === '{cargo}')[0]")
         return self.pg.evaluate(f"inviteLink('{code}')")
 
     def uid_of(self, email):
@@ -243,8 +268,6 @@ def main():
         r.shot("ana-agenda-vazia")
         r.tab("workstation")
         r.shot("ws-funcao")
-        pg.select_option("#w_c", "ti")
-        r.click("#w_save")
         r.click('[data-wst="new"]')
         pg.select_option("#dv_a", "Impressora")
         pg.fill("#dv_n", "HP Recepção")
@@ -252,6 +275,9 @@ def main():
         r.click("#dv_add")  # IP inválido -> recusado
         assert "IP v" in pg.inner_text("#toast")
         pg.fill("#dv_i", "192.168.0.10")
+        r.click("#dv_add")  # impressora sem MAC -> recusado
+        assert "MAC" in pg.inner_text("#toast")
+        pg.fill("#dv_m", "a4-5d-36-10-00-01")
         r.click("#dv_add")
         r.shot("ws-lista")
         dev_id = pg.get_attribute("[data-dev]", "data-dev")
@@ -346,10 +372,10 @@ def main():
         # Tarefa simples (validação + envio)
         r.click("#nfab")
         r.click("#f_go")
-        assert "Informe" in pg.inner_text("#f_m")
+        assert "Escolha o cargo" in pg.inner_text("#f_m")
         pg.fill("#f_t", "Instalar Office")
         pg.fill("#f_d", "Notebook do financeiro")
-        pg.check(f'.f_e[value="{ana_id}"]')
+        pick_emp(pg, ana_id)
         pg.select_option("#f_p", "alta")
         r.click("#f_go")
         # Tarefa de manutenção (aparelho + problema pré-definido)
@@ -358,7 +384,7 @@ def main():
         r.wait()
         r.shot("nova-com-aparelho", "#mdb")
         r.click('[data-pk="Limpeza"]')
-        pg.check(f'.f_e[value="{ana_id}"]')
+        pick_emp(pg, ana_id)
         r.click("#f_go")
         # O aparelho vinculado fica inoperante até o funcionário iniciar (visível na aba Aparelhos).
         assert device_status(r, dev_id) == "Inoperante"
@@ -368,7 +394,7 @@ def main():
         r.click("#nfab")
         pg.fill("#f_t", "Trocar mouse")
         pg.fill("#f_d", "Mouse quebrado")
-        pg.check(f'.f_e[value="{ana_id}"]')
+        pick_emp(pg, ana_id)
         pg.select_option("#f_p", "baixa")
         r.click("#f_go")
         r.tab("tarefas")
@@ -495,7 +521,9 @@ def main():
         n += mobile_strip_flow(b, shots_dir)
         n += pause_flow(b, shots_dir)
         n += device_edit_flow(b, shots_dir)
+        n += device_retire_flow(b, shots_dir)
         n += all_roles_flow(b, shots_dir)
+        n += task_models_flow(b, shots_dir)
         n += print_cargo_flow(b, shots_dir)
         n += agenda_visibility_flow(b, shots_dir)
         n += break_flow(b, shots_dir)
@@ -534,7 +562,7 @@ def priority_flow(browser, shots_dir):
         r.click("#nfab")
         pg.fill("#f_t", title)
         pg.fill("#f_d", "Teste de prioridade")
-        pg.check(f'.f_e[value="{carla_id}"]')
+        pick_emp(pg, carla_id)
         pg.select_option("#f_p", prio)
         r.click("#f_go")
     r.logout()
@@ -635,6 +663,7 @@ def company_flow(browser, shots_dir):
         pg.select_option("#dv_a", area)
         pg.fill("#dv_n", name)
         pg.fill("#dv_i", ip)
+        pg.fill("#dv_m", fake_mac(area))
         r.click("#dv_add")
         assert pg.input_value("#dv_n") == ""                 # formulário volta limpo
     pg.fill("#dv_n", "IP ruim")
@@ -661,7 +690,6 @@ def company_flow(browser, shots_dir):
     # Hugo pede para entrar como solicitante e fica aguardando.
     r.signup("Hugo", "hugo@teste.com")
     pg.select_option("#ob_company", alfa)
-    pg.select_option("#ob_role", "sol")
     r.click("#ob_join")
     pg.wait_for_selector("#ob_cancel")
     assert pg.locator("nav button").count() == 0 and "Alfa" in pg.inner_text("#app")
@@ -674,7 +702,8 @@ def company_flow(browser, shots_dir):
     assert "1" in pg.inner_text('nav [data-tab="empresa"]')
     r.tab("empresa")
     hugo = pg.get_attribute("[data-accept]", "data-accept")
-    pg.select_option(f'.jr-role[data-id="{hugo}"]', "func")
+    r.click(f'[data-accept="{hugo}"]')
+    assert "Escolha o cargo" in toast(r)  # cargo é obrigatório
     pg.select_option(f'.jr-cargo[data-id="{hugo}"]', "desenvolvedor")
     r.click(f'[data-accept="{hugo}"]')
     r.shot("membro-aceito")
@@ -690,12 +719,12 @@ def company_flow(browser, shots_dir):
     assert names == ["PC Alfa"], names
     r.logout()
 
-    # O administrador muda o papel de Hugo para solicitante e depois o remove da empresa.
+    # O administrador muda o cargo de Hugo para Manutenção e depois o remove da empresa.
     r.login("gil@teste.com")
     r.tab("empresa")
-    pg.select_option(f'.m-role[data-id="{hugo}"]', "sol")
+    pg.select_option(f'.m-cargo[data-id="{hugo}"]', "ti")
     r.wait(200)
-    assert profile("hugo@teste.com")["role"] == "sol"
+    assert profile("hugo@teste.com")["ws"]["cargo"] == "ti"
     r.click(f'[data-mremove="{hugo}"]')
     assert profile("hugo@teste.com")["company"] is None
     r.logout()
@@ -767,6 +796,7 @@ def open_task_flow(browser, shots_dir):
     pg.select_option("#dv_a", "Impressora")
     pg.fill("#dv_n", "Impressora Sala 2")
     pg.fill("#dv_i", "10.0.0.20")
+    pg.fill("#dv_m", fake_mac("Impressora"))
     r.click("#dv_add")
     dev = pg.get_attribute(".device-card", "data-did")
     r.tab("empresa")
@@ -774,14 +804,13 @@ def open_task_flow(browser, shots_dir):
     r.click("#adm_cg_add")
     pg.check('.cg-cat[data-cargo="desenvolvedor"][data-cgcat="Computador"]')
     r.wait(200)
-    func_link, sol_link = r.invite("func"), r.invite("sol")
+    links = {c: r.invite(c) for c in ("ti", "desenvolvedor")}
+    sol_link = r.invite("sol")
     r.logout()
     for name, email, cargo in [("Téo TI", "teo@teste.com", "ti"), ("Dani Dev", "dani@teste.com", "desenvolvedor")]:
-        pg.goto(func_link)
+        pg.goto(links[cargo])
         r.signup(name, email)
-        r.tab("workstation")
-        pg.select_option("#w_c", cargo)
-        r.click("#w_save")
+        assert pg.evaluate("state.me.ws.cargo") == cargo  # o convite já traz o cargo
         r.logout()
 
     # Solicitante abre manutenção na impressora sem escolher ninguém → tarefa aberta (categoria Impressora).
@@ -795,12 +824,14 @@ def open_task_flow(browser, shots_dir):
     r.click("#f_go")
     t = task("Manutenção: Limpeza")
     assert t["pool"] is True and t["emp"] is None and t["cat"] == "Impressora", t
-    # E uma tarefa geral (sem aparelho, tipo Geral) também aberta.
+    # E uma tarefa escrita na hora, para o cargo Desenvolvedor, também aberta.
     r.click("#nfab")
     pg.fill("#f_t", "Organizar cabos")
     pg.fill("#f_d", "Sala de reunião")
+    pg.select_option("#f_cg", "desenvolvedor")
+    r.wait()
     r.click("#f_go")
-    assert task("Organizar cabos")["cat"] is None
+    assert task("Organizar cabos")["cat"] is None and task("Organizar cabos")["cargo"] == "desenvolvedor"
     r.tab("tarefas")
     assert "aberta para a equipe" in pg.inner_text("#app")
     r.logout()
@@ -820,9 +851,15 @@ def open_task_flow(browser, shots_dir):
     assert titles == ["Manutenção: Limpeza", "Organizar cabos"], titles
     r.logout()
 
-    # TI vê as duas, aceita a da impressora (precisa de duração) e ela some das abertas.
+    # TI (Manutenção) só vê a da impressora: a de Desenvolvedor é de outro cargo (nem forçando).
     r.login("teo")
     teo = pg.evaluate("state.uid")
+    titles = pg.eval_on_selector_all(".strip .open-task > .row.between b", "e => e.map(x => x.textContent)")
+    assert titles == ["Manutenção: Limpeza"], titles
+    cabos = task("Organizar cabos")["id"]
+    forced = pg.evaluate(f"""async () => {{ try {{ await state.db.call('claim_task', {{ task_id: '{cabos}' }}); return 'ok'; }}
+                                          catch (e) {{ return e.message; }} }}""")
+    assert forced == "Esta tarefa é de outro cargo.", forced
     tid = t["id"]
     r.click(f'[data-claim="{tid}"]')
     assert toast(r) == "Defina a duração antes.", toast(r)
@@ -887,7 +924,7 @@ def deletion_flow(browser, shots_dir):
     r.click("#nfab")
     pg.fill("#f_t", "Trocar teclado")
     pg.fill("#f_d", "Tecla quebrada")
-    pg.check(f'.f_e[value="{rui}"]')
+    pick_emp(pg, rui)
     r.click("#f_go")
     r.logout()
 
@@ -970,7 +1007,7 @@ def recurrence_flow(browser, shots_dir):
         assert pg.eval_on_selector("#f_p", "e => e.disabled && e.value") == "alta"
         pg.fill("#f_rn", str(n))
         pg.select_option("#f_ru", unit)
-        pg.check(f'.f_e[value="{me}"]')
+        pick_emp(pg, me)
         r.click(f'[data-pk="{problem}"]')
         r.click("#f_go")
         return next(t for t in tasks() if t.get("preset") == problem and t["status"] == "aguardando")
@@ -1058,7 +1095,7 @@ def recurrence_flow(browser, shots_dir):
     pg.select_option("#f_v", dev)
     r.wait()
     r.click('[data-pk="Esvaziamento da impressora"]')
-    pg.check(f'.f_e[value="{me}"]')
+    pick_emp(pg, me)
     r.click("#f_go")
     r.tab("workstation")
     assert pg.locator(card + " .device-alert").count() == 0
@@ -1161,7 +1198,7 @@ def holiday_flow(browser, shots_dir):
     r.click("#nfab")
     pg.fill("#f_t", "Conferir rede")
     pg.fill("#f_d", "Teste")
-    pg.check(f'.f_e[value="{pg.evaluate("state.uid")}"]')
+    pick_emp(pg, pg.evaluate("state.uid"))
     r.click("#f_go")
     tid = pg.evaluate("allTasks().find(t => t.title === 'Conferir rede').id")
     pg.evaluate(f"(async () => {{ await commitTask('{tid}', {{ dur: 30, status: 'agendada', start: {ms(9, 0, 12)} }}, 'teste'); await requeueHolidayTasks(); }})()")
@@ -1201,7 +1238,7 @@ def absent_flow(browser, shots_dir):
         pg.fill("#f_t", title)
         pg.fill("#f_d", "Teste")
         pg.select_option("#f_p", prio)
-        pg.check(f'.f_e[value="{me}"]')
+        pick_emp(pg, me)
         r.click("#f_go")
         tid = pg.evaluate(f"allTasks().find(t => t.title === '{title}').id")
         r.tab("tarefas")
@@ -1260,7 +1297,7 @@ def after_hours_flow(browser, shots_dir):
     pg.fill("#f_t", "Urgente da noite")
     pg.fill("#f_d", "Teste")
     pg.select_option("#f_p", "alta")
-    pg.check(f'.f_e[value="{me}"]')
+    pick_emp(pg, me)
     r.click("#f_go")
     tid = pg.evaluate("allTasks().find(t => t.title === 'Urgente da noite').id")
     r.tab("tarefas")
@@ -1313,7 +1350,7 @@ def mobile_strip_flow(browser, shots_dir):
         pg.fill("#f_t", f"Tarefa {i} {prio}")
         pg.fill("#f_d", "Teste")
         pg.select_option("#f_p", prio)
-        pg.check(f'.f_e[value="{me}"]')
+        pick_emp(pg, me)
         r.click("#f_go")
     r.tab("agenda")
     # Contador na aba Tarefas: 5 esperando aceite.
@@ -1390,7 +1427,7 @@ def pause_flow(browser, shots_dir):
         r.click("#nfab")
         pg.fill("#f_t", title)
         pg.fill("#f_d", "Teste")
-        pg.check(f'.f_e[value="{me}"]')
+        pick_emp(pg, me)
         r.click("#f_go")
         tid = pg.evaluate(f"allTasks().find(t => t.title === '{title}').id")
         r.tab("tarefas")
@@ -1443,6 +1480,103 @@ def pause_flow(browser, shots_dir):
     r.wait(300)
     a = task(a_id)
     assert a["status"] == "concluida" and a["dur"] == 50 and a["planDur"] == 60 and a["start"] == ms(10, 40), a
+    assert not r.errors, r.errors
+    ctx.close()
+    return len(r.shots)
+
+
+def device_retire_flow(browser, shots_dir):
+    """MAC identifica a impressora (único, inclusive desativadas); desativar libera nome/IP; voltar a uso; desmontar."""
+    ctx = browser.new_context(viewport={"width": 420, "height": 1400}, timezone_id="America/Sao_Paulo", locale="pt-BR")
+    pg = ctx.new_page()
+    pg.clock.set_fixed_time(NOW)
+    r = Run(pg, shots_dir / "desativar" if shots_dir else None)
+    if r.shots_dir:
+        r.shots_dir.mkdir(exist_ok=True)
+    pg.goto(INDEX)
+    r.signup("Pri", "pri@teste.com")
+    r.create_company("Prateleira Ltda", [("Impressora", "A11", "192.168.10.11")])
+    old = pg.evaluate("Object.keys(state.devices)[0]")
+    old_mac = pg.evaluate(f"state.devices['{old}'].mac")
+    assert re.fullmatch(r"([0-9A-F]{2}:){5}[0-9A-F]{2}", old_mac), old_mac
+    r.tab("workstation")
+    assert old_mac in pg.inner_text(f'.device-card[data-did="{old}"]')
+
+    def add(name, ip, mac):
+        r.click('[data-wst="new"]') if pg.locator("#dv_add").count() == 0 else None
+        pg.select_option("#dv_a", "Impressora")
+        pg.fill("#dv_n", name)
+        pg.fill("#dv_i", ip)
+        pg.fill("#dv_m", mac)
+        r.click("#dv_add")
+        return toast(r)
+
+    assert "Informe o MAC" in add("B11", "192.168.10.21", "")
+    assert "MAC inválido" in add("B11", "192.168.10.21", "zz:11")
+    assert "já é do aparelho A11" in add("B11", "192.168.10.21", old_mac.lower().replace(":", "-"))
+    assert len(pg.evaluate("Object.keys(state.devices)")) == 1
+    # Nome e IP podem repetir (posição na prateleira): só o MAC identifica o aparelho.
+    assert "Aparelho cadastrado" in add("A11", "192.168.10.11", "cc:cc:cc:cc:cc:01")
+    twin = pg.evaluate(f"Object.keys(state.devices).find(k => k !== '{old}')")
+    assert pg.locator("#dv_board .device-card").count() == 2
+    pg.evaluate(f"deleteDevice('{twin}')")
+    r.wait()
+
+    # Desativar: sai da organização, vai para "Desativados e desmontados", com motivo no log.
+    r.click(f'.device-card[data-did="{old}"] [data-dev="{old}"]')
+    r.click(f'[data-devoff="{old}"]')
+    assert "nome" in pg.inner_text("#mdb") and "IP" in pg.inner_text("#mdb")
+    r.shot("desativar-confirmar", "#mdb")
+    pg.fill("#dr_t", "substituída")
+    r.click("#dr_ok")
+    d = pg.evaluate(f"state.devices['{old}']")
+    assert d["status"] == "Desativado" and d["retiredAt"], d
+    assert any("→ Desativado" in l["x"] and "substituída" in l["x"] for l in d["log"]), d["log"]
+    assert pg.locator(f'#dv_board .device-card[data-did="{old}"]').count() == 0
+    assert pg.locator(f'.retired-group .device-card[data-did="{old}"]').count() == 1
+    assert pg.evaluate("devicesForSelect().length") == 0  # some da Nova tarefa
+
+    # Outro aparelho no mesmo lugar (nome e IP iguais), com outro MAC; o MAC antigo continua bloqueado.
+    assert "já é do aparelho A11 (Impressora, desativado)" in add("A11", "192.168.10.11", old_mac)
+    assert "Aparelho cadastrado" in add("A11", "192.168.10.11", "bb-bb-bb-bb-bb-01")
+    new = pg.evaluate(f"Object.keys(state.devices).find(k => k !== '{old}')")
+    assert pg.evaluate(f"state.devices['{new}'].mac") == "BB:BB:BB:BB:BB:01"
+    r.shot("desativado-e-substituto")
+
+    # Voltar a uso, em outra posição da prateleira (nome/IP atualizados).
+    r.click(f'.retired-group [data-dev="{old}"]')
+    assert pg.locator(f'[data-devback="{old}"]').count() == 1 and pg.locator(f'[data-devdism="{old}"]').count() == 1
+    r.click(f'[data-devback="{old}"]')
+    assert pg.input_value("#db_n") == "A11"
+    pg.fill("#db_n", "A12")
+    pg.fill("#db_i", "192.168.10.12")
+    r.click("#db_ok")
+    d = pg.evaluate(f"state.devices['{old}']")
+    assert (d["status"], d["name"], d["ip"]) == ("Operacional", "A12", "192.168.10.12"), d
+    assert any("voltou a uso" in l["x"] and 'nome "A11" → "A12"' in l["x"] for l in d["log"]), d["log"]
+    assert pg.locator(f'#dv_board .device-card[data-did="{old}"]').count() == 1
+    assert pg.locator(".retired-group").count() == 0
+
+    # Desativar de novo e desmontar (definitivo: sem "Voltar a uso").
+    r.click(f'#dv_board [data-devedit="{old}"]')
+    r.click(f'[data-devoff="{old}"]')
+    r.click("#dr_ok")
+    r.click(f'.retired-group [data-dev="{old}"]')
+    r.click(f'[data-devdism="{old}"]')
+    r.click("#dr_ok")
+    assert pg.evaluate(f"state.devices['{old}'].status") == "Desmontado"
+    r.click(f'.retired-group [data-dev="{old}"]')
+    assert pg.locator(f'[data-devback="{old}"]').count() == 0 and "desmontado" in pg.inner_text("#mdb").lower()
+    r.shot("desmontado", "#mdb")
+    r.click("#dn_no")
+    # Editar o MAC do aparelho em uso: inválido recusado; o de um desmontado também.
+    r.click(f'#dv_board [data-devedit="{new}"]')
+    pg.fill("#de_m", old_mac)
+    r.click("#de_ok")
+    assert "já é do aparelho A12" in toast(r)
+    pg.fill("#de_m", "bb:bb:bb:bb:bb:02")
+    r.click("#de_ok")
+    assert pg.evaluate(f"state.devices['{new}'].mac") == "BB:BB:BB:BB:BB:02"
     assert not r.errors, r.errors
     ctx.close()
     return len(r.shots)
@@ -1524,7 +1658,7 @@ def agenda_visibility_flow(browser, shots_dir):
             r.wait()
         pg.fill("#f_t", title)
         pg.fill("#f_d", "Teste")
-        pg.check(f'.f_e[value="{fred}"]')
+        pick_emp(pg, fred)
         r.click("#f_go")
     r.logout()
     r.login("fred")
@@ -1564,11 +1698,12 @@ def agenda_visibility_flow(browser, shots_dir):
     r.click("#nfab")
     pg.fill("#f_t", "Conferir backup")
     pg.fill("#f_d", "Teste")
-    pg.check(f'.f_e[value="{me}"]')
+    pick_emp(pg, me)
     r.click("#f_go")
     r.click("#nfab")
     pg.fill("#f_t", "Limpar sala")  # ninguém marcado: aberta para a equipe (sem usuário vinculado)
     pg.fill("#f_d", "Teste")
+    pg.select_option("#f_cg", "ti")
     r.click("#f_go")
     r.tab("tarefas")
     titles = lambda: pg.eval_on_selector_all("#app .card > .row.between b", "e => e.map(x => x.textContent.trim())")
@@ -1624,7 +1759,7 @@ def break_flow(browser, shots_dir):
         r.click("#nfab")
         pg.fill("#f_t", title)
         pg.fill("#f_d", "Teste")
-        pg.check(f'.f_e[value="{me}"]')
+        pick_emp(pg, me)
         r.click("#f_go")
         tid = pg.evaluate(f"allTasks().find(t => t.title === '{title}').id")
         r.tab("tarefas")
@@ -1683,7 +1818,7 @@ def partial_absence_flow(browser, shots_dir):
         r.click("#nfab")
         pg.fill("#f_t", title)
         pg.fill("#f_d", "Teste")
-        pg.check(f'.f_e[value="{me}"]')
+        pick_emp(pg, me)
         r.click("#f_go")
         tid = pg.evaluate(f"allTasks().find(t => t.title === '{title}').id")
         r.tab("tarefas")
@@ -1757,7 +1892,7 @@ def overtime_flow(browser, shots_dir):
         r.click("#nfab")
         pg.fill("#f_t", title)
         pg.fill("#f_d", "Teste")
-        pg.check(f'.f_e[value="{me}"]')
+        pick_emp(pg, me)
         r.click("#f_go")
         tid = pg.evaluate(f"allTasks().find(t => t.title === '{title}').id")
         r.tab("tarefas")
@@ -1842,7 +1977,7 @@ def end_of_day_pause_flow(browser, shots_dir):
         r.click("#nfab")
         pg.fill("#f_t", title)
         pg.fill("#f_d", "Teste")
-        pg.check(f'.f_e[value="{me}"]')
+        pick_emp(pg, me)
         r.click("#f_go")
         tid = pg.evaluate(f"allTasks().find(t => t.title === '{title}').id")
         r.tab("tarefas")
@@ -1882,6 +2017,136 @@ def end_of_day_pause_flow(browser, shots_dir):
     return len(r.shots)
 
 
+def task_models_flow(browser, shots_dir):
+    """Modelos de tarefa (admin) por cargo e tipo; filtro por cargo; tarefa por etapas; periódica com primeira data."""
+    ctx = browser.new_context(viewport={"width": 420, "height": 1400}, timezone_id="America/Sao_Paulo", locale="pt-BR")
+    pg = ctx.new_page()
+    pg.clock.set_fixed_time(NOW)
+    r = Run(pg, shots_dir / "modelos" if shots_dir else None)
+    if r.shots_dir:
+        r.shots_dir.mkdir(exist_ok=True)
+    pg.goto(INDEX)
+    task = lambda title: pg.evaluate(f"allTasks().find(t => t.title === '{title}')")
+    r.signup("Rita", "rita@teste.com")
+    r.create_company("Modelos Ltda", [("Impressora", "P1", "10.0.0.41")])
+    dev = pg.evaluate("Object.keys(state.devices)[0]")
+    links = {c: r.invite(c) for c in ("ti", "impressao")}
+    r.logout()
+    for name, email, cargo in [("Tom", "tom@teste.com", "ti"), ("Ivo", "ivo@teste.com", "impressao")]:
+        pg.goto(links[cargo])
+        r.signup(name, email)
+        r.logout()
+    r.login("rita")
+    rita, tom, ivo = (r.uid_of(e) for e in ("rita@teste.com", "tom@teste.com", "ivo@teste.com"))
+
+    # Configurar tarefas (menu do admin): por etapas (Impressão) e periódica (Manutenção).
+    r.menu("tmodels")
+    pg.fill("#tm_n", "Correção de prova")
+    pg.select_option("#tm_c", "impressao")
+    pg.select_option("#tm_k", "etapas")
+    assert pg.is_visible("#tm_s") and not pg.is_visible("#tm_rn")
+    pg.fill("#tm_s", "Desempacotar")
+    r.click("#tm_save")
+    assert "duas etapas" in toast(r)
+    pg.fill("#tm_s", "Desempacotar e cortar as bordas\nEscanear\nSubir no sistema\nVerificar e corrigir os logs")
+    r.click("#tm_save")
+    pg.fill("#tm_n", "Backup do servidor")
+    pg.select_option("#tm_c", "ti")
+    pg.select_option("#tm_k", "periodica")
+    pg.fill("#tm_rn", "7")
+    pg.select_option("#tm_ru", "d")
+    pg.select_option("#tm_p", "alta")
+    r.click("#tm_save")
+    models = pg.evaluate("taskModels().map(m => [m.n, m.cargo, m.kind, (m.steps || []).length, m.rec ? m.rec.n + m.rec.u : ''])")
+    assert sorted(models) == [["Backup do servidor", "ti", "periodica", 0, "7d"],
+                              ["Correção de prova", "impressao", "etapas", 4, ""]], models
+    r.shot("configurar-tarefas")
+    # Editar mantém o tipo; nome novo.
+    mid = pg.evaluate("taskModels().find(m => m.n === 'Backup do servidor').id")
+    r.click(f'[data-tmedit="{mid}"]')
+    assert pg.input_value("#tm_n") == "Backup do servidor" and pg.input_value("#tm_k") == "periodica"
+    pg.fill("#tm_n", "Backup semanal")
+    r.click("#tm_save")
+    assert pg.evaluate(f"taskModel('{mid}').n") == "Backup semanal"
+
+    # Nova tarefa pelo modelo por etapas: só Impressão (Ivo) e o admin podem receber.
+    prova = pg.evaluate("taskModels().find(m => m.n === 'Correção de prova').id")
+    r.click("#nfab")
+    pg.select_option("#f_mod", prova)
+    r.wait()
+    assert pg.input_value("#f_t") == "Correção de prova" and pg.locator("#f_cg").count() == 0
+    who = sorted(pg.eval_on_selector_all(".f_e", "e => e.map(x => x.value)"))
+    assert who == sorted([rita, ivo]), who
+    r.shot("nova-tarefa-etapas", "#mdb")
+    pg.check(f'.f_e[value="{ivo}"]')
+    r.click("#f_go")
+    t = task("Correção de prova")
+    assert t["cargo"] == "impressao" and t["kind"] == "etapas" and len(t["steps"]) == 4 and t["emp"] == ivo, t
+
+    # Com aparelho (pedido de manutenção): só quem cuida dos aparelhos (Tom) e o admin — a Impressão não.
+    r.click("#nfab")
+    pg.select_option("#f_v", dev)
+    r.wait()
+    who = sorted(pg.eval_on_selector_all(".f_e", "e => e.map(x => x.value)"))
+    assert who == sorted([rita, tom]), who
+    r.click('[data-pk="Limpeza"]')
+    r.click("#f_go")  # ninguém marcado: aberta para quem cuida dos aparelhos
+    pool = task("Manutenção: Limpeza")
+    assert pool["pool"] and not pool.get("cargo"), pool
+
+    # Periódica pelo modelo, com a primeira data daqui a 2 semanas: fica programada.
+    r.click("#nfab")
+    pg.select_option("#f_mod", mid)
+    r.wait()
+    assert pg.is_checked("#f_rc") and pg.input_value("#f_rn") == "7" and pg.is_visible("#f_rd")
+    pg.fill("#f_rd", "2026-11-25")
+    pg.check(f'.f_e[value="{tom}"]')
+    r.click("#f_go")
+    b = task("Backup semanal")
+    assert b["status"] == "programada" and b["rec"] == {"n": 7, "u": "d"} and b["cargo"] == "ti", b
+    assert b["want"] == pg.evaluate("new Date(2026, 10, 25).getTime()"), b
+    # Tarefa escrita na hora exige o cargo.
+    r.click("#nfab")
+    pg.fill("#f_t", "Pedido livre")
+    pg.fill("#f_d", "Teste")
+    r.click("#f_go")
+    assert "Escolha o cargo" in pg.inner_text("#f_m")
+    r.click("#dn_no")
+    r.logout()
+
+    # Ivo (Impressão): não assume o pedido de manutenção nem forçando; executa a tarefa por etapas.
+    r.login("ivo")
+    forced = pg.evaluate(f"""async () => {{ try {{ await state.db.call('claim_task', {{ task_id: '{pool["id"]}' }}); return 'ok'; }}
+                                          catch (e) {{ return e.message; }} }}""")
+    assert forced == "Esta tarefa é de quem cuida dos aparelhos.", forced
+    tid = t["id"]
+    r.tab("tarefas")
+    pg.select_option(f'.dsel[data-i="{tid}"]', "60")
+    r.wait(200)
+    r.click(f'[data-a="aceitar"][data-i="{tid}"]')
+    r.tab("agenda")
+    r.click(f'[data-a="iniciar"][data-i="{tid}"]')
+    for i in (1, 2, 3):
+        btn = f'.agenda-side [data-a="etapa"][data-i="{tid}"]'
+        assert pg.inner_text(btn) == f"Concluir etapa {i}/4", pg.inner_text(btn)
+        if i == 2:
+            r.shot("etapas-em-andamento")
+        r.click(btn)
+        r.wait(200)
+        assert sum(1 for x in task("Correção de prova")["steps"] if x.get("done")) == i
+    assert pg.locator(f'.agenda-side [data-a="etapa"][data-i="{tid}"]').count() == 0
+    r.click(f'.agenda-side [data-a="concluir"][data-i="{tid}"]')
+    pg.fill("#dn_t", "Provas corrigidas")
+    r.click("#dn_ok")
+    r.wait(300)
+    done = task("Correção de prova")
+    assert done["status"] == "concluida" and all(x.get("done") for x in done["steps"]), done
+    assert any("Etapa 2 de 4 concluída: Escanear" in h["x"] for h in done["hist"]), done["hist"]
+    assert not r.errors, r.errors
+    ctx.close()
+    return len(r.shots)
+
+
 def all_roles_flow(browser, shots_dir):
     """Todos pedem e recebem tarefas: funcionário cria, solicitante recebe/executa e assume tarefa aberta."""
     ctx = browser.new_context(viewport={"width": 420, "height": 1400}, timezone_id="America/Sao_Paulo", locale="pt-BR")
@@ -1901,22 +2166,20 @@ def all_roles_flow(browser, shots_dir):
     r.logout()
     pg.goto(func_link)
     r.signup("Fabi", "fabi@teste.com")
-    r.tab("workstation")
-    pg.select_option("#w_c", "ti")
-    r.click("#w_save")
     # Funcionária cria tarefa (antes não tinha o "+") e envia para a solicitante.
     assert pg.is_visible("#nfab")
     r.click("#nfab")
     pg.fill("#f_t", "Revisar planilha")
     pg.fill("#f_d", "Conferir os valores do mês")
-    pg.check(f'.f_e[value="{sami}"]')
+    pick_emp(pg, sami)
     r.click("#f_go")
     t = pg.evaluate("allTasks().find(t => t.title === 'Revisar planilha')")
     assert t["emp"] == sami and t["status"] == "aguardando", t
-    # E uma aberta para a equipe (geral).
+    # E uma aberta para a equipe do cargo da Sami (Atendimento).
     r.click("#nfab")
     pg.fill("#f_t", "Repor papel")
     pg.fill("#f_d", "Sala 2")
+    pg.select_option("#f_cg", "atendimento")
     r.click("#f_go")
     r.logout()
 
@@ -1965,17 +2228,22 @@ def print_cargo_flow(browser, shots_dir):
     r.create_company("Gráfica Cargo", [("Impressora", "Epson 1", "10.0.0.11"), ("Impressora", "HP 2", "10.0.0.12"),
                                        ("Computador", "PC 1", "10.0.0.21")])
     devs = pg.evaluate("Object.fromEntries(Object.values(state.devices).map(d => [d.name, d.id]))")
-    link = r.invite("func")
+    # Convite antigo de "solicitante" (sem cargo, como os que já existiam): quem entra vira membro e escolhe o cargo.
+    code = "convite-antigo"
+    pg.evaluate(f"doc('invites/{code}').set({{ company: state.company.id, role: 'sol', by: state.uid, created: Date.now() }})")
+    link = pg.evaluate(f"inviteLink('{code}')")
     r.logout()
 
-    # Funcionário escolhe o cargo Impressão: Aparelhos + Estoque, sem Área de Trabalho.
+    # Tela obrigatória "escolha o seu cargo" (sem abas até escolher) → Impressão: Aparelhos + Estoque, sem Área de Trabalho.
     pg.goto(link)
     r.signup("Ivo", "ivo@teste.com")
     ivo = pg.evaluate("state.uid")
-    r.tab("workstation")
-    assert "Impressão" in pg.inner_text("#w_c")
+    assert pg.evaluate("state.me.role") == "func" and pg.locator("nav button").count() == 0
+    txt = r.shot("escolher-cargo")
+    assert "escolha o seu cargo" in txt and "Manutenção" in pg.inner_text("#w_c") and "Impressão" in pg.inner_text("#w_c"), txt
     pg.select_option("#w_c", "impressao")
     r.click("#w_save")
+    pg.wait_for_selector("nav button")
     tabs = [re.sub(r"\d+$", "", x) for x in r.tabs()]
     assert tabs == ["Agenda", "Tarefas", "Equipe", "Aparelhos", "Estoque"], tabs
     r.click("#mnb")
@@ -2018,7 +2286,48 @@ def print_cargo_flow(browser, shots_dir):
     r.click(f'[data-stin="{mat}"]')
     pg.fill("#sm_q", "4")
     r.click("#sm_ok")
+    # Mais materiais, com usos espalhados pelos últimos dias (histórico gravado direto, como se fosse antigo).
+    for name, q, unit, mn in [("Papel A4", "40", "folha", "10"), ("Tinta ciano", "1", "L", "1")]:
+        pg.fill("#st_n", name)
+        pg.fill("#st_q", q)
+        pg.select_option("#st_u", unit)
+        pg.fill("#st_m", mn)
+        r.click("#st_add")
+    pg.evaluate("""(async () => {
+      const day = 24 * 60 * 60 * 1000, now = Date.now();
+      for (const m of Object.values(state.stock)) {
+        const moves = [{ t: now - 29 * day, k: 'in', q: 60, by: state.uid, note: 'Saldo inicial' }];
+        let qty = 60;
+        for (const [ago, q] of [[25, 3], [20, 5], [14, 2], [9, 6], [5, 4], [2, 3], [1, 5]]) { moves.push({ t: now - ago * day, k: 'out', q, by: state.uid }); qty -= q; }
+        if (m.name === 'Tinta ciano') { moves.push({ t: now - 3600e3, k: 'out', q: qty - 0.5, by: state.uid }); qty = 0.5; }
+        if (m.name === 'Tinta preta') { moves.push({ t: now - 3600e3, k: 'out', q: qty - 20, by: state.uid }); qty = 20; }
+        await doc('stock/' + m.id).update({ moves, qty, created: now - 29 * day });
+        state.stock[m.id] = { ...m, moves, qty, created: now - 29 * day };
+      }
+    })()""")
+    r.tab("agenda")
+    r.tab("estoque")
+    levels = pg.evaluate("Object.fromEntries(materials().map(m => [m.name, stockLevel(m)]))")
+    assert levels == {"Papel A4": "ok", "Tinta ciano": "urgent", "Tinta preta": "watch"}, levels
+    kpis = pg.eval_on_selector_all(".kpi-grid .kpi-tile", "e => e.map(x => x.innerText.replace(/\\s+/g, ' ').trim())")
+    assert kpis == ["3 materiais", "1 para repor", "1 em atenção", "23 usos em 30 dias"], kpis
+    names = lambda: pg.eval_on_selector_all(".material:not([hidden]) .material-name", "e => e.map(x => x.textContent)")
+    assert names() == ["Tinta ciano", "Tinta preta", "Papel A4"], names()  # mais urgentes primeiro
     r.shot("estoque")
+    r.click('[data-stf="need"]')
+    assert names() == ["Tinta ciano"], names()
+    r.click('[data-stf="all"]')
+    pg.fill("#stf_q", "tinta")
+    assert names() == ["Tinta ciano", "Tinta preta"], names()
+    pg.fill("#stf_q", "")
+    papel = pg.evaluate("materials().find(m => m.name === 'Papel A4').id")
+    r.click(f'[data-sthist="{papel}"]')
+    assert "saldo 32 folha" in pg.inner_text("#mdb"), pg.inner_text("#mdb")  # saldo após cada movimento
+    pg.fill("#sh_min", "35")
+    r.click("#sh_min_ok")
+    assert pg.evaluate(f"state.stock['{papel}'].min") == 35
+    r.shot("estoque-detalhes", "#mdb")
+    r.click("#dn_no")
     r.logout()
 
     # Administradora: cargo de fábrica Impressão com a periódica "Reabastecer Tinta" — cria para as 2 impressoras.
@@ -2056,7 +2365,7 @@ def print_cargo_flow(browser, shots_dir):
     r.click("#dn_ok")
     r.wait(400)
     m = pg.evaluate(f"state.stock['{mat}']")
-    assert m["qty"] == 4 and m["moves"][-1]["task"] == first["id"] and m["moves"][-1]["dev"] == first["dev"], m
+    assert m["qty"] == 19.5 and m["moves"][-1]["task"] == first["id"] and m["moves"][-1]["dev"] == first["dev"], m
     nxt = pg.evaluate(f"allTasks().find(t => t.series === '{first['id']}')")
     assert nxt and nxt["status"] == "programada" and nxt["emp"] == ivo, nxt
     assert not r.errors, r.errors
@@ -2167,7 +2476,7 @@ def extra_flows(r):
     r.click("#nfab")
     pg.fill("#f_t", "Configurar VPN")
     pg.fill("#f_d", "Acesso remoto")
-    pg.check(f'.f_e[value="{ana_id}"]')
+    pick_emp(pg, ana_id)
     r.click("#f_go")
     r.logout()
 
@@ -2341,19 +2650,21 @@ def extra_flows(r):
     drag(r, '.dev-group[data-gid="Computador"] .group-handle', '.dev-group[data-gid="Impressora"]', fy=0.1)
     assert heads() == ["⠿💻 Computador (1)", "⠿🖨️ Impressora (1)"], heads()
     order = pg.evaluate("Object.entries(JSON.parse(localStorage.getItem('tm_db_v1')))"
-                        ".find(([k, v]) => k.startsWith('profiles/') && v.role === 'sol')[1].devCatOrder")
+                        ".find(([k, v]) => k.startsWith('profiles/') && v.ws?.cargo === 'atendimento')[1].devCatOrder")
     assert order == ["Computador", "Impressora"], order
     assert layout(r) == ana_layout  # organização da funcionária não muda
     pg.set_viewport_size({"width": 420, "height": 900})
     r.shot("aparelhos-solicitante")
 
-    # Manutenção cancelada: o aparelho volta ao status anterior.
+    # Manutenção cancelada: os registros dela saem do log do aparelho e ele volta a Operacional.
     pc_card = f'.device-card[data-did="{pc}"]'
     assert device_status(r, pc) == "Operacional"
+    log_of = lambda: r.pg.evaluate(f"JSON.parse(localStorage.getItem('tm_db_v1'))['devices/{pc}'].log.map(h => h.x)")
+    log_before = log_of()
     r.click("#nfab")
     pg.select_option("#f_v", pc)
     r.wait()
-    pg.check(f'.f_e[value="{ana_id}"]')
+    pick_emp(pg, ana_id)
     pg.fill("#f_t", "Teclado falhando")
     pg.fill("#f_d", "Teclas não respondem")
     r.click("#f_go")
@@ -2362,8 +2673,23 @@ def extra_flows(r):
     r.tab("tarefas")
     r.click('[data-tf="ativas"]')
     tid = pg.eval_on_selector_all("[data-tid]", "e => e.find(x => x.textContent.includes('Teclado')).dataset.tid")
+    assert any("Teclado" in x for x in log_of())
     r.click(f'[data-a="cancelar"][data-i="{tid}"]')
     assert device_status(r, pc) == "Operacional"
+    assert log_of() == log_before, log_of()  # nenhum registro da tarefa cancelada
+    # Já iniciada (Em manutenção) e cancelada: idem, e uma anotação manual no meio fica.
+    pg.evaluate(f"""(async () => {{
+      const id = '{pc}';
+      await createTasks({{ title: 'Fonte queimada', desc: '', prio: 'alta', emps: [state.uid], link: {{ dev: id, devName: 'x', devArea: 'Computador', tipo: 'manutencao' }} }});
+      const t = allTasks().find(x => x.title === 'Fonte queimada');
+      await markDeviceStarted(t);
+      await addDeviceLog(id, 'Anotação: cheiro de queimado');
+      await commitTask(t.id, {{ status: 'cancelada' }}, 'Cancelada');
+      await releaseDevice(state.tasks[t.id], 'cancelar');
+    }})()""")
+    r.wait()
+    assert device_status(r, pc) == "Operacional"
+    assert log_of() == log_before + ["Anotação: cheiro de queimado"], log_of()
 
     # Tema escuro e layout de desktop (capturas para revisão visual).
     r.menu("perfil")

@@ -17,19 +17,22 @@ async function patchMyProfile(patch) {
 // ---------- Área de Trabalho ----------
 async function saveCargo() {
   const cargo = $('#w_c').value;
-  if (!cargo) return say('Selecione a função.');
+  if (!cargo) return say('Selecione o seu cargo.');
   await updateWorkstation({ cargo, setup: true });
   ui.wsStep = 'dev';
+  if (ui.tab === 'cargo') ui.tab = 'agenda';
   render();
 }
 
 async function submitDevice() {
-  const name = $('#dv_n').value.trim();
-  const ip = $('#dv_i').value.trim();
-  if (!name) return say('Informe o nome do aparelho.');
-  if (!isValidIp(ip)) return say('Informe um IP válido (ex.: 192.168.0.25).');
-  await createDevice({ name, ip, area: $('#dv_a').value });
-  clearFields('dv_n', 'dv_i');
+  const res = checkDeviceData({ name: $('#dv_n').value, ip: $('#dv_i').value, area: $('#dv_a').value, mac: $('#dv_m')?.value });
+  if (res.error) return say(res.error);
+  try {
+    await createDevice(res.data);
+  } catch (err) {
+    return say(err.message || 'Não foi possível cadastrar o aparelho.');
+  }
+  clearFields('dv_n', 'dv_i', 'dv_m');
   ui.wsStep = 'dev';
   say('Aparelho cadastrado.');
   render();
@@ -76,14 +79,49 @@ async function confirmDeviceDelete(btn) {
 
 async function saveDeviceEdit(btn) {
   const id = ui.modal.deviceEdit;
-  const name = $('#de_n').value.trim();
-  const ip = $('#de_i').value.trim();
-  if (!name) return say('Informe o nome do aparelho.');
-  if (!isValidIp(ip)) return say('Informe um IP válido (ex.: 192.168.0.25).');
+  const res = checkDeviceData({ name: $('#de_n').value, ip: $('#de_i').value, area: $('#de_a').value, mac: $('#de_m')?.value }, state.devices[id]);
+  if (res.error) return say(res.error);
   btn.disabled = true;
-  const changed = await updateDeviceData(id, { name, ip, area: $('#de_a').value });
+  let changed;
+  try {
+    changed = await updateDeviceData(id, res.data);
+  } catch (err) {
+    btn.disabled = false;
+    return say(macTaken(err) ? 'Esse MAC já está cadastrado em outro aparelho da empresa.' : 'Não foi possível salvar.');
+  }
   closeModal();
   say(changed ? 'Dados do aparelho salvos.' : 'Nada foi alterado.');
+  render();
+}
+
+/** Desativar / desmontar (janela de confirmação). */
+async function confirmDeviceRetire(btn) {
+  const { id, kind } = ui.modal.deviceRetire || {};
+  const reason = $('#dr_t')?.value.trim() || '';
+  btn.disabled = true;
+  try {
+    if (kind === 'off') await deactivateDevice(id, reason);
+    else await dismantleDevice(id, reason);
+  } catch (err) {
+    btn.disabled = false;
+    return say(err.message || 'Não foi possível.');
+  }
+  closeModal();
+  say(kind === 'off' ? 'Aparelho desativado.' : 'Aparelho desmontado.');
+  render();
+}
+
+/** Voltar a uso (com nome/IP atualizados, se mudou de posição). */
+async function confirmDeviceBack(btn) {
+  const d = state.devices[ui.modal.deviceBack];
+  if (!d) return closeModal();
+  // Aparelho antigo sem MAC (cadastrado antes): não impede voltar a uso — o MAC é pedido ao editar.
+  const res = checkDeviceData({ name: $('#db_n').value, ip: $('#db_i').value, area: d.area, mac: d.mac || '' }, d, { requireMac: false });
+  if (res.error) return say(res.error);
+  btn.disabled = true;
+  await reactivateDevice(d.id, { name: res.data.name, ip: res.data.ip });
+  closeModal();
+  say('Aparelho de volta à Área de Trabalho.');
   render();
 }
 
@@ -189,7 +227,7 @@ async function submitCreateCompany() {
 async function submitJoinRequest() {
   const companyId = $('#ob_company').value;
   if (!companyId) return say('Selecione a empresa.');
-  await requestJoin(companyId, $('#ob_role').value);
+  await requestJoin(companyId, 'func');
   clearDraft();
   say('Pedido enviado ao administrador.');
 }
@@ -266,10 +304,10 @@ async function saveCompanyName() {
 }
 
 async function acceptJoinRequest(id) {
-  const role = $('.jr-role[data-id="' + id + '"]')?.value || 'sol';
   const cargo = $('.jr-cargo[data-id="' + id + '"]')?.value || '';
-  await acceptMember(id, role, cargo);
-  say('Membro aceito como ' + ROLE_LABEL[role] + '.');
+  if (!cargo) return say('Escolha o cargo.');
+  await acceptMember(id, 'func', cargo);
+  say(nameOf(id) + ' entrou como ' + (companyCargos()[cargo]?.n || 'membro') + '.');
 }
 
 async function rejectJoinRequest(id) {
@@ -285,9 +323,10 @@ async function removeCompanyMember(id) {
 }
 
 async function generateInvite() {
-  const role = $('#adm_ir').value;
-  const code = await createInvite(role);
-  copyText(inviteLink(code), 'Link de convite (' + ROLE_LABEL[role] + ') criado e copiado.');
+  const cargo = $('#adm_ic').value;
+  if (!cargo) return say('Escolha o cargo do convite.');
+  const code = await createInvite(cargo);
+  copyText(inviteLink(code), 'Link de convite (' + (companyCargos()[cargo]?.n || cargo) + ') criado e copiado.');
 }
 
 /** Copia para a área de transferência (com aviso; se o navegador bloquear, só avisa). */
@@ -393,6 +432,48 @@ async function moveStep(value) {
 }
 
 // ---------- Tarefas ----------
+// ---------- Modelos de tarefa (aba "Configurar tarefas") ----------
+/** Descarta o rascunho do formulário (o redesenho não restaura os valores antigos ao trocar de modelo). */
+const discardModelForm = () => $$('[id^="tm_"]').forEach((el) => el.removeAttribute('id'));
+async function saveModelForm() {
+  const n = $('#tm_n').value.trim();
+  const cargo = $('#tm_c').value;
+  const kind = $('#tm_k').value;
+  if (!n) return say('Informe o nome do modelo.');
+  if (!cargo) return say('Escolha o cargo do modelo.');
+  const model = { n, desc: $('#tm_d').value.trim(), cargo, kind, prio: $('#tm_p').value };
+  if (kind === 'etapas') {
+    model.steps = $('#tm_s').value.split('\n').map((x) => x.trim()).filter(Boolean);
+    if (model.steps.length < 2) return say('Informe ao menos duas etapas (uma por linha).');
+  }
+  if (kind === 'periodica') {
+    const rn = Math.floor(+$('#tm_rn').value);
+    if (!(rn >= 1 && rn <= 999)) return say('Informe o intervalo (1 a 999).');
+    model.rec = { n: rn, u: $('#tm_ru').value };
+  }
+  const editing = ui.modelEdit;
+  if (taskModels().some((m) => m.id !== editing && m.cargo === cargo && m.n.toLowerCase() === n.toLowerCase())) {
+    return say('Esse cargo já tem um modelo com esse nome.');
+  }
+  await saveTaskModel(editing || null, model);
+  ui.modelEdit = null;
+  discardModelForm();
+  say(editing ? 'Modelo salvo.' : 'Modelo criado.');
+  render();
+}
+
+async function armModelDelete(id) {
+  if (ui.modelDeleteArmed !== id) {
+    ui.modelDeleteArmed = id;
+    return render();
+  }
+  ui.modelDeleteArmed = null;
+  if (ui.modelEdit === id) ui.modelEdit = null;
+  await deleteTaskModel(id);
+  say('Modelo excluído. As tarefas já criadas continuam.');
+  render();
+}
+
 async function submitNewTask(btn) {
   const { form, error } = readNewTaskForm();
   if (error) {
@@ -456,6 +537,17 @@ async function confirmStockMove(btn) {
     btn.disabled = false;
     say(err.message);
   }
+}
+
+/** Salva o estoque mínimo (janela de detalhes do material). */
+async function saveMaterialMin() {
+  const id = ui.modal.stockHist;
+  const min = +($('#sh_min')?.value || 0);
+  if (!state.stock[id] || !(min >= 0)) return say('Informe um mínimo válido.');
+  await updateMaterialMin(id, min);
+  say('Mínimo salvo.');
+  openStockHistory(id);
+  render();
 }
 
 async function removeMaterial(id) {
@@ -655,6 +747,8 @@ const ACTIONS_BY_ID = {
   // Tarefas
   nfab: () => { ui.presetEmp = null; openNewTask(); },
   f_go: submitNewTask,
+  tm_save: saveModelForm,
+  tm_cancel: () => { ui.modelEdit = null; discardModelForm(); render(); },
   dn_ok: confirmComplete,
   dn_no: () => closeModal(),
   // Área de Trabalho
@@ -694,6 +788,7 @@ const ACTIONS_BY_ID = {
   he_open: () => openOvertime(),
   st_add: submitMaterial,
   sm_ok: confirmStockMove,
+  sh_min_ok: saveMaterialMin,
   nd_ok: async (btn) => {
     btn.disabled = true;
     const id = ui.modal.nextDayTask;
@@ -708,6 +803,8 @@ const ACTIONS_BY_ID = {
   br_end: async () => { await endBreak(); say('Intervalo encerrado. Bom trabalho!'); render(); },
   de_ok: saveDeviceEdit,
   dx_ok: confirmDeviceDelete,
+  dr_ok: confirmDeviceRetire,
+  db_ok: confirmDeviceBack,
   so_ok: async (btn) => {
     btn.disabled = true;
     const { startTaskId: id, startAction: action } = ui.modal;
@@ -727,6 +824,7 @@ const ACTIONS_BY_DATA = {
   stin: (v) => openStockMove(v, 'in'),
   stout: (v) => openStockMove(v, 'out'),
   sthist: (v) => openStockHistory(v),
+  stf: (v) => { ui.stockFilter = v; render(); },
   stdel: removeMaterial,
   cgper: submitCargoPeriodic,
   tfclear: () => { ui.taskReq = ''; ui.taskEmp = ''; render(); },
@@ -773,6 +871,9 @@ const ACTIONS_BY_DATA = {
   ddel: armDeviceDelete,
   devdel: deleteDeviceFromModal,
   devedit: (v) => openDeviceEdit(v),
+  devoff: (v) => openDeviceRetire(v, 'off'),
+  devdism: (v) => openDeviceRetire(v, 'dism'),
+  devback: (v) => openDeviceBack(v),
   csdel: async (v) => { await deleteDevice(v); say('Aparelho removido.'); render(); },
   cat: (v) => openCategory(v),
   cdel: (v) => openCategoryDelete(v),
@@ -792,6 +893,8 @@ const ACTIONS_BY_DATA = {
   invcopy: (v) => copyText(inviteLink(v), 'Link copiado.'),
   invdel: removeInvite,
   cgdel: removeCargo,
+  tmedit: (v) => { ui.modelEdit = v; ui.modelDeleteArmed = null; discardModelForm(); render(); setTimeout(() => $('#tm_form')?.scrollIntoView({ block: 'start' }), 30); },
+  tmdel: armModelDelete,
   // Folgas
   rm: removeTimeOff,
 };

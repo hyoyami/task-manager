@@ -346,6 +346,7 @@ function runningDetail(t, canControl) {
     + '<div class="row between"><h3 class="detail-title">' + esc(t.title) + '</h3><span>' + statusTags(t) + '</span></div>'
     + deviceChip(t)
     + when(t.desc, '<p class="detail-desc pre-wrap">' + esc(t.desc) + '</p>')
+    + stepsList(t)
     + '<dl class="detail-list">'
     + item('Solicitante', esc(nameOf(t.req)))
     + item('Responsável', esc(nameOf(t.emp)))

@@ -8,13 +8,12 @@ const AVAILABILITY_ORDER = ['free', 'busy', 'off'];
 function employeeCard({ p, status }) {
   const av = AVAILABILITY[status.k];
   const active = allTasks().filter((t) => t.emp === p.id && ['aguardando', 'pendente', 'agendada'].includes(t.status)).length;
-  const cargo = p.role === 'func' ? companyCargos()[p.ws?.cargo] : null;
-  const cats = p.role === 'func' ? companyCategories().filter((c) => canSeeCategory(p, c.name)) : [];
+  const cats = isMember(p) ? companyCategories().filter((c) => canSeeCategory(p, c.name)) : [];
   return '<div class="card"><div class="row between">'
     + '<div class="row nowrap">' + avatar(p.id, p.name, 34)
     + '<div><b>' + esc(p.name) + '</b><div class="muted">' + esc(status.x) + ' · ' + active + ' tarefa(s) ativa(s)</div></div></div>'
     + '<span class="nowrap-text"><span class="dot" style="background:' + av.color + '"></span><b>' + av.label + '</b></span></div>'
-    + '<div class="muted mt-6"><b>' + esc(p.role === 'admin' ? 'Administrador' : p.role === 'sol' ? 'Solicitante' : cargo?.n || 'Funcionário') + '</b>'
+    + '<div class="muted mt-6"><b>' + esc(cargoName(p)) + '</b>'
     + when(p.id === state.uid, ' <span class="muted">(você)</span>') + '</div>'
     + when(cats.length, '<div class="row gap-sm mt-6">' + each(cats, (c) => tag(esc(c.name))) + '</div>')
     + '<div class="row actions"><button class="small primary" data-send="' + p.id + '">Enviar tarefa</button>'

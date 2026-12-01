@@ -8,18 +8,17 @@
    ========================================================================== */
 'use strict';
 
-/** Abas da barra de navegação por papel. */
-const NAV_TABS = {
-  func: [['agenda', 'Agenda'], ['tarefas', 'Tarefas'], ['equipe', 'Equipe'], ['workstation', 'Área de Trabalho']],
-  sol: [['agenda', 'Agenda'], ['tarefas', 'Tarefas'], ['equipe', 'Equipe'], ['aparelhos', 'Aparelhos']],
-  admin: [['agenda', 'Agenda'], ['tarefas', 'Tarefas'], ['equipe', 'Equipe'], ['workstation', 'Área de Trabalho'], ['empresa', 'Empresa']],
-};
-/** Abas do perfil: pelo papel; cargos só-anotação (ex.: Impressão) trocam a Área de Trabalho por Aparelhos + Estoque. */
+/**
+ * Abas do perfil. Todos: Agenda, Tarefas, Equipe. Depois, pelo cargo: Área de Trabalho (cargo que gerencia aparelhos)
+ * ou Aparelhos (só consultar/anotar) + Estoque (cargo com estoque). Administrador: Área de Trabalho + Empresa
+ * (o Estoque dele fica no menu).
+ */
 function tabsFor(profile) {
-  if (profile?.role === 'func' && logOnlyDevices(profile)) {
-    return [['agenda', 'Agenda'], ['tarefas', 'Tarefas'], ['equipe', 'Equipe'], ['aparelhos', 'Aparelhos'], ['estoque', 'Estoque']];
-  }
-  return NAV_TABS[profile?.role] || NAV_TABS.sol;
+  const tabs = [['agenda', 'Agenda'], ['tarefas', 'Tarefas'], ['equipe', 'Equipe']];
+  if (profile?.role === 'admin') return [...tabs, ['workstation', 'Área de Trabalho'], ['empresa', 'Empresa']];
+  tabs.push(logOnlyDevices(profile) ? ['aparelhos', 'Aparelhos'] : ['workstation', 'Área de Trabalho']);
+  if (hasStock(profile)) tabs.push(['estoque', 'Estoque']);
+  return tabs;
 }
 
 /** Telas: aba → [função de renderização, papéis permitidos (vazio = todos) ou regra (perfil → true/false)]. */
@@ -27,12 +26,13 @@ const VIEWS = {
   agenda: [viewAgenda, []],
   tarefas: [viewTasks, []],
   equipe: [viewTeam, []],
-  aparelhos: [viewDevices, (p) => p.role === 'sol' || logOnlyDevices(p)],
-  workstation: [viewWorkstation, (p) => p.role === 'admin' || (p.role === 'func' && !logOnlyDevices(p))],
-  wcfg: [viewWorkstationConfig, (p) => p.role === 'func' && !logOnlyDevices(p)],
+  aparelhos: [viewDevices, (p) => logOnlyDevices(p)],
+  workstation: [viewWorkstation, (p) => p.role === 'admin' || (isMember(p) && !logOnlyDevices(p))],
+  wcfg: [viewWorkstationConfig, (p) => isMember(p) && !logOnlyDevices(p)],
   estoque: [viewStock, (p) => hasStock(p)],
   folgas: [viewTimeOff, []],
   empresa: [viewCompany, ['admin']],
+  tmodels: [viewTaskModels, ['admin']],
   perfil: [viewAccount, []],
   tutoriais: [viewTutorials, []],
 };
@@ -73,6 +73,17 @@ function render() {
     $('#nfab').classList.remove('show');
     $('#app').classList.remove('wide');
     renderApp(ui.tab === 'perfil' ? viewAccount() : viewOnboarding());
+    return;
+  }
+
+  // Membro sem cargo (ex.: antigo solicitante, ou cargo excluído): escolhe o cargo antes de usar o sistema.
+  if (needsCargo()) {
+    if (ui.tab !== 'perfil') ui.tab = 'cargo';
+    $('#nav').innerHTML = '';
+    $('#nfab').classList.remove('show');
+    $('#app').classList.remove('wide');
+    document.body.classList.add('auth-bg');
+    renderApp(ui.tab === 'perfil' ? viewAccount() : viewChooseCargo());
     return;
   }
 

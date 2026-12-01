@@ -29,6 +29,7 @@ function openTaskInfo(id) {
   const label = STATUS_LABEL[t.status];
   openModal('<h2>' + esc(t.title) + '</h2>' + deviceChip(t) + '<p>' + tag(label) + ' ' + tag(PRIORITY_LABEL[t.prio]) + '</p>'
     + '<label>Descrição atribuída</label><div>' + esc(t.desc || '—') + '</div>'
+    + stepsList(t)
     + '<label>Solicitante → Funcionário</label><div>' + esc(nameOf(t.req)) + ' → ' + esc(nameOf(t.emp)) + '</div>'
     + '<label>Horário agendado</label><div>' + timeRange(t, 'Não chegou a ser agendada') + when(t.dur, ' · ' + t.dur + ' min') + '</div>'
     + '<label>' + label + ' em</label><div>' + fmtDateTime(finishedAt(t)) + '</div>'
@@ -59,17 +60,65 @@ function openCompleteTask(id) {
 function openDevice(id) {
   const d = state.myDevices[id];
   if (!d) return;
-  const details = [d.ip && 'IP: ' + d.ip, d.code && 'Código: ' + d.code, d.loc && 'Local: ' + d.loc].filter(Boolean).join(' · ');
-  openModal('<h2>' + esc(d.name) + '</h2><p>' + tag(esc(d.area)) + '</p>'
+  const details = [d.ip && 'IP: ' + d.ip, d.mac && 'MAC: ' + d.mac, d.code && 'Código: ' + d.code, d.loc && 'Local: ' + d.loc].filter(Boolean).join(' · ');
+  const retired = isRetired(d);
+  const st = deviceStatusStyle(d);
+  openModal('<h2>' + esc(d.name) + '</h2><p>' + tag(esc(d.area))
+    + when(retired, ' ' + tag('<span class="status-dot" style="background:' + st.color + '"></span>' + st.label)) + '</p>'
     + '<div class="muted">' + esc(details || 'Sem detalhes adicionais') + '</div>'
-    + '<label>Status</label><select class="dv_st" data-i="' + id + '">'
-    + each(DEVICE_STATUSES, (s) => '<option' + when(s === d.status, ' selected') + '>' + s + '</option>') + '</select>'
+    + (retired
+      ? '<div class="card retired-box mt-12">' + (d.status === 'Desativado'
+        ? '<b>Aparelho desativado</b><p class="muted">Fora da Área de Trabalho' + when(d.retiredAt, ' desde ' + (d.retiredAt ? new Date(d.retiredAt).toLocaleDateString('pt-BR') : ''))
+          + '. Pode voltar a uso ou ser desmontado.</p><div class="row"><button class="small primary" data-devback="' + id + '">Voltar a uso</button>'
+          + '<button class="small" data-devdism="' + id + '">Desmontar</button></div>'
+        : '<b>Aparelho desmontado</b><p class="muted mb-0">Definitivo: fica só o histórico. O MAC continua registrado nele.</p>') + '</div>'
+      : '<label>Status</label><select class="dv_st" data-i="' + id + '">'
+        + each(DEVICE_STATUSES, (s) => '<option' + when(s === d.status, ' selected') + '>' + s + '</option>') + '</select>')
     + '<label>Registrar no log</label><textarea id="dv_t" rows="2" placeholder="Ex.: troca de toner, formatação, cabo substituído…"></textarea>'
     + '<p><button class="small primary" data-lg="' + id + '">Registrar</button></p>'
     + recurringOfDevice(d)
     + deviceLogPreview(d)
-    + when(canDeleteDevice(d), '<p><button class="small danger" data-devdel="' + d.id + '">Excluir aparelho</button></p>')
+    + '<p class="row">' + when(!retired, '<button class="small" data-devoff="' + d.id + '">Desativar aparelho</button>')
+    + when(canDeleteDevice(d), '<button class="small danger" data-devdel="' + d.id + '">Excluir aparelho</button>') + '</p>'
     + closeButton());
+}
+
+/** Desativar (kind 'off') ou desmontar ('dism') — com motivo opcional. */
+function openDeviceRetire(id, kind) {
+  const d = state.devices[id];
+  if (!d) return;
+  ui.modal.deviceRetire = { id, kind };
+  const blocking = kind === 'off' ? openDeviceTasks(id) : [];
+  const programmed = allTasks().filter((t) => t.dev === id && t.status === 'programada').length;
+  const head = '<p><b>' + esc(d.name) + '</b> · ' + esc(d.area) + ' · IP ' + esc(d.ip || '—') + when(d.mac, ' · MAC ' + esc(d.mac)) + '</p>';
+  if (blocking.length) {
+    return openModal('<h2>Desativar aparelho</h2>' + head
+      + '<p>Há ' + plural(blocking.length, 'tarefa aberta', 'tarefas abertas') + ' para este aparelho. Conclua ou cancele antes de desativá-lo:</p>'
+      + '<div class="history">' + each(blocking, (t, i) => when(i, '<br>') + esc(t.title) + ' — ' + esc(STATUS_LABEL[t.status] || t.status)) + '</div>'
+      + closeButton());
+  }
+  openModal('<h2>' + (kind === 'off' ? 'Desativar aparelho' : 'Desmontar aparelho') + '</h2>' + head
+    + (kind === 'off'
+      ? '<p class="muted">Ele sai da Área de Trabalho e dos seletores e vai para "Desativados". Dá para cadastrar outro aparelho '
+        + 'no mesmo lugar (mesmo nome e IP, outro MAC). Depois dá para voltar a uso ou desmontar.</p>'
+        + when(programmed, '<p class="muted">As manutenções periódicas programadas dele serão encerradas.</p>')
+      : '<p class="muted">Desmontar é <b>definitivo</b>: o aparelho não volta a uso. O histórico e o MAC continuam registrados.</p>')
+    + '<label for="dr_t">Motivo (opcional)</label><input type="text" id="dr_t" maxlength="120" placeholder="'
+    + (kind === 'off' ? 'Ex.: substituída, defeito sem conserto' : 'Ex.: peças reaproveitadas') + '">'
+    + '<div class="row between mt-12"><button id="dn_no">Cancelar</button><button class="primary' + when(kind === 'dism', ' delete-solid')
+    + '" id="dr_ok">' + (kind === 'off' ? 'Desativar' : 'Desmontar') + '</button></div>');
+}
+
+/** Voltar a uso: nome e IP podem ser atualizados (se mudou de posição na prateleira). */
+function openDeviceBack(id) {
+  const d = state.devices[id];
+  if (!d) return;
+  ui.modal.deviceBack = id;
+  openModal('<h2>Voltar a uso</h2><p><b>' + esc(d.name) + '</b> · ' + esc(d.area) + when(d.mac, ' · MAC ' + esc(d.mac)) + '</p>'
+    + '<p class="muted">Confira a posição: se o aparelho voltar para outro lugar da prateleira, atualize o nome e o IP.</p>'
+    + '<label for="db_n">Nome</label><input type="text" id="db_n" maxlength="60" value="' + esc(d.name) + '">'
+    + '<label for="db_i">IP</label><input type="text" id="db_i" inputmode="decimal" value="' + esc(d.ip || '') + '">'
+    + '<div class="row between mt-12"><button id="dn_no">Cancelar</button><button class="primary" id="db_ok">Voltar a uso</button></div>');
 }
 
 /** Editar dados do aparelho (nome, IP e categoria) e excluir. */
@@ -83,10 +132,13 @@ function openDeviceEdit(id) {
   openModal('<h2>Editar aparelho</h2>'
     + '<label for="de_n">Nome</label><input type="text" id="de_n" maxlength="60" value="' + esc(d.name) + '">'
     + '<label for="de_i">IP</label><input type="text" id="de_i" inputmode="decimal" value="' + esc(d.ip || '') + '" placeholder="Ex.: 192.168.0.25">'
+    + macField('de_m', d.mac || '')
     + '<label for="de_a">Categoria</label><select id="de_a">'
     + each(cats, (c) => '<option' + when(c.name === d.area, ' selected') + '>' + esc(c.name) + '</option>') + '</select>'
     + '<p class="muted">As alterações ficam registradas no log do aparelho.</p>'
     + '<div class="row between mt-12"><button id="dn_no">Cancelar</button><button class="primary" id="de_ok">Salvar</button></div>'
+    + '<div class="card mt-12"><b>Desativar aparelho</b><p class="muted">Tira de uso mantendo o histórico (o MAC continua com este aparelho).</p>'
+    + '<p class="mb-0"><button class="small" data-devoff="' + d.id + '">Desativar aparelho</button></p></div>'
     + '<div class="danger-zone card mt-12"><b>Excluir aparelho</b>'
     + (canDeleteDevice(d)
       ? '<p class="muted">Apaga o aparelho e todo o log dele. Não dá para desfazer.</p>'
@@ -103,7 +155,8 @@ function openDeviceDeleteConfirm(id) {
   ui.modal.deviceDelete = id;
   const open = allTasks().filter((t) => t.dev === id && !FINISHED.includes(t.status)).length;
   openModal('<h2>Excluir aparelho?</h2>'
-    + '<p>O aparelho <b>' + esc(d.name) + '</b> (' + esc(d.area) + ' · IP ' + esc(d.ip || '—') + ') e todo o log dele serão apagados.</p>'
+    + '<p>O aparelho <b>' + esc(d.name) + '</b> (' + esc(d.area) + ' · IP ' + esc(d.ip || '—') + when(d.mac, ' · MAC ' + esc(d.mac)) + ') e todo o log dele serão apagados.</p>'
+    + '<p class="muted">Para só tirar de uso mantendo o histórico, prefira <b>Desativar</b>.</p>'
     + when(open, '<p class="muted">Há ' + plural(open, 'tarefa aberta ligada', 'tarefas abertas ligadas') + ' a ele; elas continuam, sem o aparelho.</p>')
     + '<p class="muted">Não dá para desfazer.</p>'
     + '<div class="row between mt-12"><button id="dn_no">Cancelar</button>'
@@ -117,7 +170,7 @@ function openDeviceReadOnly(id) {
   const st = deviceStatusStyle(d);
   openModal('<h2 class="title-upper">' + esc(d.name) + '</h2>'
     + '<p>' + tag(esc(d.area)) + ' ' + tag('<span class="status-dot" style="background:' + st.color + '"></span>' + st.label) + '</p>'
-    + '<div class="muted">IP: ' + esc(d.ip || '—') + ' · Responsável: ' + esc(nameOf(d.owner)) + '</div>'
+    + '<div class="muted">IP: ' + esc(d.ip || '—') + when(d.mac, ' · MAC ' + esc(d.mac)) + ' · Cadastrado por: ' + esc(nameOf(d.owner)) + '</div>'
     + recurringOfDevice(d)
     + '<label for="rl_t">Registrar no log</label>'
     + '<textarea id="rl_t" rows="2" maxlength="1000" placeholder="Ex.: impressora fazendo barulho, papel acabou, luz piscando…"></textarea>'
@@ -168,7 +221,7 @@ function logEntryKind(text) {
 function openDeviceLog(id) {
   const d = state.devices[id];
   if (!d) return;
-  const own = d.owner === state.uid;
+  const own = !!state.myDevices[id];
   const log = (d.log || []).slice().reverse();
   const date = (ms) => new Date(ms).toLocaleDateString('pt-BR');
   const time = (ms) => new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -177,7 +230,7 @@ function openDeviceLog(id) {
     + '<div class="log-body">' + tag(logEntryKind(h.x)) + '<div class="pre-wrap">' + esc(h.x) + '</div></div></div>';
 
   openModal('<h2>Log — ' + esc(d.name) + '</h2>'
-    + '<p class="muted">' + esc(d.area) + ' · IP ' + esc(d.ip || '—') + ' · Responsável: ' + esc(nameOf(d.owner))
+    + '<p class="muted">' + esc(d.area) + ' · IP ' + esc(d.ip || '—') + when(d.mac, ' · MAC ' + esc(d.mac)) + ' · Cadastrado por: ' + esc(nameOf(d.owner))
     + ' · Status atual: ' + esc(d.status || 'Operacional') + ' · ' + plural(log.length, 'registro', 'registros') + '</p>'
     + (each(log, row) || emptyCard('Sem registros.'))
     + '<div class="row between mt-12"><button class="small" ' + (own ? 'data-dev' : 'data-rodev') + '="' + d.id + '">← Voltar</button>'

@@ -37,13 +37,14 @@ const timeRange = (t, none = 'Sem horário') =>
 const isOpenTask = (t) => !!t.pool && !t.emp;
 const statusTags = (t) => tag(isOpenTask(t) && t.status !== 'programada' ? 'Aberta para a equipe' : STATUS_LABEL[t.status])
   + ' ' + tag(PRIORITY_LABEL[t.prio]) + when(t.dev, ' ' + tag('Manutenção'))
-  + (t.rec ? ' ' + tag('Periódica · ' + recurrenceLabel(t.rec)) : '');
+  + (t.rec ? ' ' + tag('Periódica · ' + recurrenceLabel(t.rec)) : '')
+  + (t.steps?.length ? ' ' + tag('Por etapas') : '');
 
 /** Nome e categoria atuais do aparelho da tarefa (ou os gravados nela, se o aparelho foi excluído). */
 function taskDevice(t) {
   if (!t.dev && !t.devName) return null;
   const d = state.devices[t.dev];
-  return { name: d?.name || t.devName || '', area: d?.area || t.devArea || '', ip: d?.ip || t.devIp || '' };
+  return { name: d?.name || t.devName || '', area: d?.area || t.devArea || '', ip: d?.ip || t.devIp || '', mac: d?.mac || '' };
 }
 
 /** Aparelho em evidência, logo abaixo do título (ícone da categoria + nome em negrito). */
@@ -58,7 +59,7 @@ function deviceChip(t) {
 function deviceLine(t) {
   const dev = taskDevice(t);
   if (!dev || (!dev.ip && !t.preset)) return '';
-  return '<div class="muted">' + [dev.ip && 'IP ' + esc(dev.ip), t.preset && 'Problema: ' + esc(t.preset)].filter(Boolean).join(' · ') + '</div>';
+  return '<div class="muted">' + [dev.ip && 'IP ' + esc(dev.ip), dev.mac && 'MAC ' + esc(dev.mac), t.preset && 'Problema: ' + esc(t.preset)].filter(Boolean).join(' · ') + '</div>';
 }
 
 function durationSelect(t) {
@@ -85,7 +86,11 @@ function taskButtons(t, canControl, { withHistory = true } = {}) {
     if (t.status === 'agendada') b += actionButton('iniciar', t.id, 'Iniciar', 'primary');
     if (t.status === 'andamento') b += actionButton('pausar', t.id, 'Pausar');
     if (t.status === 'pausada') b += actionButton('retomar', t.id, 'Retomar');
-    if (t.status !== 'agendada') b += actionButton('concluir', t.id, 'Concluir', 'primary');
+    if (t.status === 'andamento' && !onLastStep(t)) {
+      b += actionButton('etapa', t.id, 'Concluir etapa ' + (currentStep(t) + 1) + '/' + t.steps.length, 'primary');
+    } else if (t.status !== 'agendada' && (onLastStep(t) || t.status !== 'pausada')) {
+      b += actionButton('concluir', t.id, t.steps?.length ? 'Concluir última etapa' : 'Concluir', 'primary');
+    }
     b += '<button class="small" data-d="-15" data-i="' + t.id + '">−15 min</button>'
       + '<button class="small" data-d="15" data-i="' + t.id + '">+15 min</button>';
   }
@@ -127,18 +132,31 @@ function taskTimeHeader(t) {
     + '<hr class="card-sep">';
 }
 
+/** Etapas da tarefa por etapas: concluídas (✓), a atual em destaque e as próximas. */
+function stepsList(t) {
+  if (!t.steps?.length) return '';
+  const cur = currentStep(t);
+  const done = t.steps.filter((s) => s.done).length;
+  return '<div class="steps-box"><div class="muted"><b>Etapa ' + Math.min(done + 1, t.steps.length) + ' de ' + t.steps.length + '</b>'
+    + when(done === t.steps.length, ' · todas concluídas') + '</div><ol class="steps">'
+    + each(t.steps, (s, i) => '<li class="' + (s.done ? 'done' : i === cur ? 'current' : '') + '">'
+      + (s.done ? '✓ ' : '') + esc(s.n) + (s.done ? ' <span class="muted">· ' + fmtTime(s.done) + '</span>' : '') + '</li>')
+    + '</ol></div>';
+}
+
 function taskCard(t, { canControl = false, draggable = false } = {}) {
   const drag = draggable && canControl && t.status === 'agendada';
   const moved = t.initial && t.start && t.initial !== t.start;
   // Quem executa vê quem pediu; quem pediu vê quem executa; os demais (agenda de outro) veem os dois.
   const who = canControl ? 'de ' + nameOf(t.req)
-    : isOpenTask(t) ? 'aberta para a equipe' + (t.cat ? ' (' + t.cat + ')' : '')
+    : isOpenTask(t) ? 'aberta para a equipe' + (taskCargo(t) ? ' (' + (companyCargos()[taskCargo(t)]?.n || '') + ')' : t.cat ? ' (' + t.cat + ')' : '')
       : t.req === state.uid ? 'para ' + nameOf(t.emp) : 'de ' + nameOf(t.req) + ' para ' + nameOf(t.emp);
   return '<div class="card prio-' + t.prio + when(t.status === 'andamento', ' running') + '" data-tid="' + t.id + '">'
     + taskTimeHeader(t)
     + '<div class="row between' + when(drag, ' drag-row') + '"><b>' + when(drag, GRIP) + esc(t.title) + '</b><span>' + statusTags(t) + '</span></div>'
     + deviceChip(t)
     + when(t.desc, '<div class="muted">' + esc(t.desc) + '</div>')
+    + stepsList(t)
     + deviceLine(t)
     + '<div class="muted">' + (t.start ? fmtDay(t.start) : 'Sem horário') + ' · ' + (t.dur ? t.dur + ' min' : 'duração a definir') + ' · ' + esc(who) + '</div>'
     + when(moved, '<div class="muted">Horário inicial: ' + fmtDayTime(t.initial) + '</div>')
@@ -161,6 +179,7 @@ const dragCard = (t) => '<div class="card prio-' + t.prio + when(ui.selectedTask
   + '<div class="row between drag-row"><b>' + GRIP + esc(t.title) + '</b>' + tag(PRIORITY_LABEL[t.prio]) + '</div>'
   + deviceChip(t)
   + when(t.desc, '<div class="muted">' + esc(t.desc) + '</div>')
+  + stepsList(t)
   + deviceLine(t)
   + '<div class="muted">de ' + esc(nameOf(t.req)) + '</div>'
   + '<div class="row mt-6">' + durationSelect(t) + actionButton('aceitar', t.id, 'Aceitar', 'primary') + actionButton('recusar', t.id, 'Recusar', 'danger') + '</div>'
@@ -177,8 +196,10 @@ function openTaskCard(t) {
     + taskTimeHeader(t)
     + '<div class="row between"><b>' + esc(t.title) + '</b>' + tag(PRIORITY_LABEL[t.prio]) + '</div>'
     + deviceChip(t)
-    + '<div class="row gap-sm mt-6">' + tag('Aberta para a equipe') + when(t.cat, ' ' + tag(esc(t.cat))) + '</div>'
+    + '<div class="row gap-sm mt-6">' + tag('Aberta para a equipe')
+    + (taskCargo(t) ? ' ' + tag(esc(companyCargos()[taskCargo(t)]?.n || '')) : when(t.cat, ' ' + tag(esc(t.cat)))) + '</div>'
     + when(t.desc, '<div class="muted mt-6">' + esc(t.desc) + '</div>')
+    + stepsList(t)
     + deviceLine(t)
     + '<div class="muted">de ' + esc(nameOf(t.req)) + '</div>'
     + '<div class="row mt-6"><select class="psel inline" data-i="' + t.id + '"><option value="">Duração…</option>' + options + '</select>'
@@ -204,18 +225,23 @@ function deviceCard(d, own) {
   // Alerta de manutenção periódica: só na Área de Trabalho.
   const alerts = ui.tab === 'workstation' || ui.tab === 'aparelhos' ? periodicAlerts(d) : [];
   const late = alerts.some((a) => a.late);
-  return '<div class="device-card' + when(own, ' draggable') + when(alerts.length, ' has-alert') + when(late, ' late') + '" data-did="' + d.id + '">'
+  const retired = isRetired(d);
+  if (retired) own = false; // fora da organização: não arrasta nem edita
+  const manage = retired && managesDevice(state.me, d);
+  return '<div class="device-card' + when(own, ' draggable') + when(retired, ' retired') + when(alerts.length, ' has-alert') + when(late, ' late') + '" data-did="' + d.id + '">'
     + when(own, '<span class="dv-handle" title="Arrastar para organizar" aria-hidden="true">⠿</span>')
     + when(alerts.length, '<span class="alert-ping" aria-hidden="true"></span>')
     + '<div class="device-name">' + esc(d.name) + '</div>'
     + '<div class="device-icon">' + categoryIconLarge(categoryOfDevice(d)) + '</div>'
     + '<div class="device-ip">IP: ' + esc(d.ip || '—') + '</div>'
+    + (d.mac ? '<div class="device-mac">MAC: ' + esc(d.mac) + '</div>'
+      : when(needsMac(d.area) && !isRetired(d), '<div class="device-mac missing">MAC não informado</div>'))
     + '<div class="device-status">status: ' + st.label
     + ' <span class="status-dot" style="background:' + st.color + ';box-shadow:0 0 8px ' + st.color + '"></span></div>'
     + '<div class="muted device-meta">' + esc(d.area) + '</div>'
     + each(alerts, (a) => '<div class="device-alert" role="status"><b>Aviso:</b> ' + esc(a.prob) + ' — ' + alertText(a) + '</div>')
-    + '<div class="row device-actions"><button class="small" ' + (own ? 'data-dev' : 'data-rodev') + '="' + d.id + '">'
-    + (own ? 'Abrir / Log' : 'Ver log') + '</button>'
+    + '<div class="row device-actions"><button class="small" ' + (own || manage ? 'data-dev' : 'data-rodev') + '="' + d.id + '">'
+    + (own || manage ? 'Abrir / Log' : 'Ver log') + '</button>'
     + when(own, '<button class="small" data-devedit="' + d.id + '" aria-label="Editar dados do aparelho">✎ Editar</button>')
     + '</div></div>';
 }

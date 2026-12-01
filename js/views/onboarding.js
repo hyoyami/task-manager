@@ -14,8 +14,7 @@ function viewOnboarding() {
     const company = state.companies[me.company];
     return wrap(head + '<div class="auth-card">'
       + '<h2 class="auth-title">Pedido enviado</h2>'
-      + '<p class="auth-lead">Você pediu para entrar em <b>' + esc(company?.name || 'uma empresa') + '</b> como <b>'
-      + esc(ROLE_LABEL[me.role] || '—') + '</b>.</p>'
+      + '<p class="auth-lead">Você pediu para entrar em <b>' + esc(company?.name || 'uma empresa') + '</b>.</p>'
       + '<p class="muted">Assim que o administrador aceitar, o sistema abre automaticamente.</p>'
       + '<button class="btn-lg block danger" id="ob_cancel">Cancelar pedido</button></div>');
   }
@@ -25,9 +24,7 @@ function viewOnboarding() {
     + '<h2 class="auth-title">Entrar em uma empresa</h2>'
     + '<label for="ob_company">Empresa</label><select id="ob_company"><option value="">Selecione…</option>'
     + each(companies, (c) => '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>') + '</select>'
-    + '<label for="ob_role">Eu sou</label><select id="ob_role">'
-    + '<option value="sol">Solicitante — peço tarefas</option><option value="func">Funcionário — executo tarefas</option></select>'
-    + '<p class="muted auth-hint">O administrador da empresa recebe o seu pedido e confirma o seu papel.</p>'
+    + '<p class="muted auth-hint">O administrador da empresa recebe o seu pedido e define o seu cargo.</p>'
     + '<button class="primary btn-lg block" id="ob_join">Pedir para entrar</button>'
     + '<p class="auth-switch">Tem um link de convite? Abra o link e você entra direto.</p></div>';
   const createCard = '<div class="auth-card">'
@@ -49,7 +46,7 @@ function viewCompanySetup() {
   const devices = Object.values(state.devices).sort((a, b) => a.created - b.created);
   const row = (d) => '<div class="row between nowrap list-row">'
     + '<span>' + categoryIcon(categoryByName(d.area)) + '<b>' + esc(d.name) + '</b> '
-    + '<span class="muted">' + esc(d.area) + ' · IP ' + esc(d.ip || '—') + '</span></span>'
+    + '<span class="muted">' + esc(d.area) + ' · IP ' + esc(d.ip || '—') + when(d.mac, ' · MAC ' + esc(d.mac)) + '</span></span>'
     + removeButton('data-csdel="' + d.id + '"', 'Remover aparelho') + '</div>';
   return '<section class="auth with-header setup">'
     + '<h1 class="auth-hello">' + esc(state.company.name) + '</h1>'
@@ -60,8 +57,9 @@ function viewCompanySetup() {
     + (devices.length ? '<div class="setup-list">' + each(devices, row) + '</div>'
       : '<p class="muted">Nenhum aparelho cadastrado ainda.</p>')
     + '<label for="dv_a">Categoria</label><select id="dv_a">' + each(companyCategories(), (c) => '<option>' + esc(c.name) + '</option>') + '</select>'
-    + '<div class="grid-2"><div><label for="dv_n">Nome</label><input type="text" id="dv_n" placeholder="Ex.: PC Recepção"></div>'
-    + '<div><label for="dv_i">IP</label><input type="text" id="dv_i" inputmode="decimal" placeholder="Ex.: 192.168.0.25"></div></div>'
+    + '<div class="grid-2"><div><label for="dv_n">Nome</label><input type="text" id="dv_n" placeholder="Ex.: A11"></div>'
+    + '<div><label for="dv_i">IP</label><input type="text" id="dv_i" inputmode="decimal" placeholder="Ex.: 192.168.10.11"></div></div>'
+    + macField('dv_m')
     + '<button class="btn-lg block" id="dv_add">＋ Adicionar aparelho</button>'
     + '</div>'
     + '<div class="auth-card">'
