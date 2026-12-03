@@ -147,11 +147,26 @@ já confirmadas, sem enviar e-mail, e para limpar tudo no final).
 - Empresa recém-criada tem `setup:false`: o admin passa pela etapa **"Aparelhos da empresa"** (`viewCompanySetup()`)
   antes das abas — cadastra aparelhos (ou marca "cadastrar depois") e conclui (`setup:true`). Empresas sem o
   campo são consideradas prontas.
-- "Configurações de trabalho" (menu, aba `wcfg`) é **só do funcionário**: vê a sua função, cria categorias, edita
-  problemas e exclui categorias **sem aparelhos** (as com aparelhos só o admin). No banco, o gatilho `guard_company`
+- **Menu ☰** (sem emojis), em grupos: Configurações → **Minha conta** (`perfil`), **Configurar tarefas** (`tmodels`, admin e
+  quem cuida dos aparelhos), **Configurações de trabalho** (`wcfg`); Ferramentas → Tutoriais, Estoque (admin); Sessão.
+  "Empresa" não está no menu (é aba do admin). **Telas de configuração** usam `settingsPage(título, resumo, seções)`
+  (views/components.js; seção = `{id, nav, title, desc, body, foot, danger}`, mais `settingsGroup`/`settingsItem`/
+  `settingsEmpty`/`categoryMark`): navegação por seções (`data-sjump` → `jumpToSection()`; faixa fixa no celular, coluna
+  lateral ≥ 900px; `syncSettingsNav()` marca a seção à vista), cartões com rodapé de ações; `SETTINGS_TABS` em render.js
+  deixa o `main` mais largo. Ir direto a uma seção: `ui.jumpTo = '<id>'` ou `data-go="aba#secao"`.
+- **Minha conta** (`viewAccount()`): Perfil, Aparência, e (membro ativo) **Horário** (`acc-jornada`), **Folgas e ausências**
+  (`acc-folgas`: folga semanal, ausente hoje, ausência parcial, folgas pontuais), **Hora extra** (`acc-extra`), Segurança,
+  Excluir conta. A antiga aba `folgas` virou atalho (`TAB_ALIASES`) para essa seção.
+- **Configurar tarefas** (`viewTaskModels()`): Resumo, Tarefas pré-definidas (filtro por cargo `data-tmcg`), formulário
+  (`tc-form`), **Tarefas periódicas** (`tc-periodicas`: periódica padrão do cargo `cp_*`/`data-cgper`, modelos periódicos e
+  avisos dos problemas `data-pkedit="cat||i"`) e **Problemas dos aparelhos** (`tc-problemas`: chips `data-tcat` →
+  `ui.tcfgCat`, `problemArea()`, `#pb_n`/`#pb_add`, `data-pedit`/`data-pdel`; editar abre `openProblemEdit()`). O funcionário
+  vê só Problemas, das categorias do seu cargo. "Problemas" (`data-cat`) na lista de categorias abre essa seção.
+- "Configurações de trabalho" (menu, aba `wcfg`) é **só do funcionário**: vê o seu cargo, cria categorias e exclui
+  categorias **sem aparelhos** (as com aparelhos só o admin); os problemas ficam em Configurar tarefas. No banco, o gatilho `guard_company`
   deixa o funcionário mudar só categorias/problemas (funções só ganham categorias; nome/admin nunca).
   O admin faz tudo isso na aba Empresa e exclui aparelhos pela janela do aparelho ("Excluir aparelho").
-- Excluir conta (Configurações da conta → zona de perigo; senha + digitar "EXCLUIR"): RPC `delete_my_account` —
+- Excluir conta (Minha conta → Excluir conta; senha + digitar "EXCLUIR"): RPC `delete_my_account` —
   tarefas abertas que a pessoa pediu são canceladas, as que executaria voltam a ficar abertas para a equipe;
   o admin só exclui a conta depois de excluir a empresa. Excluir empresa (aba Empresa; senha + digitar o nome):
   RPC `delete_company` — apaga tarefas, aparelhos, tutoriais, convites e notificações da empresa; os membros
@@ -161,7 +176,7 @@ já confirmadas, sem enviar e-mail, e para limpar tudo no final).
   inclui, `builtin`, sem "Excluir"). Impressão = categoria Impressora, `devAccess:'log'` (sem Área de Trabalho nem
   Configurações de trabalho: abas Agenda, Tarefas, Equipe, **Aparelhos** — só consultar/anotar no log — e **Estoque**;
   `logOnlyDevices()`, `tabsFor(profile)`, regras de `VIEWS` por perfil) e `periodic` = "Reabastecer Tinta": no cartão do
-  cargo (aba Empresa) o admin escolhe intervalo, duração e responsável e `createCargoPeriodic()` grava o problema com
+  cargo (Configurar tarefas → Periódicas) o admin escolhe intervalo, duração e responsável e `createCargoPeriodic()` grava o problema com
   aviso periódico na categoria e cria, para cada impressora sem essa tarefa, uma periódica alta (`programada` para agora →
   entra na agenda; `scheduleOwnPending()` encaixa no navegador do responsável quando chega).
 - **Estoque** — tela no padrão dos sistemas de estoque: números no topo (materiais, para repor, atenção, usos em 30 dias),
@@ -183,11 +198,17 @@ já confirmadas, sem enviar e-mail, e para limpar tudo no final).
   tarefa com `cargo` (de um modelo, escolhida na hora ou o periódico do cargo, ex.: Reabastecer Tinta, mesmo com
   aparelho) → só as pessoas desse cargo e o admin; **com aparelho e sem cargo** (pedido de manutenção) → cargos que
   cuidam dos aparelhos (`devAccess !== 'log'`) da categoria e o admin; antigas sem cargo → regra antiga (categoria).
-  Nova tarefa: "Tipo de tarefa" (`#f_mod`: comum ou um modelo), "Para qual cargo" (`#f_cg`, obrigatório na tarefa
-  escrita na hora sem aparelho), periódica para qualquer tarefa com "Primeira vez em" (`#f_rd`; depois desta semana →
-  nasce `programada`). Tipos: **comum**, **por etapas** (`completeStep()`, botão `data-a="etapa"` "Concluir etapa i/n";
-  a última vira o "Concluir" normal) e **periódica**. Modelos: menu → "Configurar tarefas" (aba `tmodels`, só admin,
-  ids `tm_*`, `saveTaskModel()`/`deleteTaskModel()`).
+  **Nova tarefa** (`newTaskForm()` em views/tasks.js, "regra de 3 cliques": cargo → tarefa → Enviar): blocos
+  1) **Para qual cargo** (chips `data-fcg`, valor em `#f_cg`, obrigatório; "+" da Equipe já escolhe), 2) **Qual tarefa**
+  (chips das tarefas pré-definidas do cargo `data-fmod` → `#f_mod`, ou "✎ Outra tarefa" = `#f_t`; descrição `#f_d`
+  **opcional**), 3) **Detalhes**: aparelho opcional `#f_v` (só os das categorias do cargo, `devicesForCargo()`) + chips dos
+  problemas `data-pk` (`#f_k`), quem faz (`.f_e`, nenhum = aberta para o cargo) e prioridade segmentada `data-fp` → `#f_p`.
+  Sem "Tipo de tarefa" e **sem opção de periódica**: a periódica vem do modelo periódico (data "Primeira vez em" `#f_rd`;
+  depois desta semana → nasce `programada`) ou do aviso padrão do problema (`newTaskRecurrence()`). Toda tarefa nova
+  grava o `cargo` escolhido (inclusive com aparelho). Tipos: **comum**, **por etapas** (`completeStep()`, botão `data-a="etapa"` "Concluir etapa i/n";
+  a última vira o "Concluir" normal) e **periódica**. Modelos: menu → "Configurar tarefas" (aba `tmodels`; modelos só admin,
+  ids `tm_*`, `saveTaskModel()`/`deleteTaskModel()`); um modelo pode servir a **vários cargos** (`cargos:[…]`, caixas
+  `.tm_c`; `cargo` = o primeiro, como nos antigos; `modelCargos()`).
 - Tarefa **sem responsável escolhido** vira "aberta para a equipe": aparece para todos que podem recebê-la
   (`canTakeTask()` → `canReceive()`). O primeiro que
   aceitar (escolhendo a duração) fica com ela — `claimTask()` → RPC `claim_task` (linha travada; recusa se já
@@ -238,14 +259,15 @@ já confirmadas, sem enviar e-mail, e para limpar tudo no final).
   cancelada/recusada → **os registros que ela gerou saem do log** (`forgetTaskOnDevice()`; cada registro guarda
   `tasks:[id]` — `addDeviceLog(id, txt, patch, taskIds)`; nos antigos, as linhas de status que citam a tarefa) e o
   aparelho volta a Operacional. Ver `js/domain/tasks.js` (seção "Status do aparelho vinculado").
-- **Manutenção periódica** ("Definir aviso" na Nova tarefa, só com aparelho): intervalo em dias/meses/anos;
+- **Manutenção periódica** (aviso padrão do problema, em Configurar tarefas → Problemas; escolher o problema na Nova tarefa já a
+  torna periódica): intervalo em dias/meses/anos;
   a tarefa é criada já com prioridade **alta** e **não** deixa o aparelho inoperante (só vira "Em manutenção"
   ao iniciar; ao concluir volta a "Operacional"). Ao concluir, `scheduleNextOccurrence()` cria a próxima
   (`programada`, data = conclusão + intervalo; registra no log do aparelho). `activateDueTasks()` (ao receber
   tarefas e a cada 30 s, no navegador do responsável/solicitante) passa a programada para pendente (ou
   aguardando, sem duração/responsável) na semana da data, e ela é encaixada por urgência. Cancelar a
   programada encerra a repetição. Problemas da categoria são editáveis (nome + aviso padrão, `openProblemEdit()` /
-  `saveProblem()`; renomear leva junto o tutorial): escolher um problema com aviso já marca a periódica na Nova tarefa.
+  `saveProblem()`; renomear leva junto o tutorial): escolher um problema com aviso já torna a tarefa periódica.
   **Alerta na Área de Trabalho** (`periodicAlerts()` em domain/devices.js): para cada problema com aviso padrão
   da categoria, se o aparelho não tem tarefa aberta/programada desse problema, conta o prazo desde a última
   conclusão dele (ou desde o cadastro do aparelho) e mostra o aviso no cartão (ponto pulsando, laranja; vermelho
@@ -259,14 +281,14 @@ já confirmadas, sem enviar e-mail, e para limpar tudo no final).
   admin/funcionário, recarrega a cada 30 dias ou ao mudar a cidade). Feriado oficial (N/E/M) = dia sem expediente:
   `findSlot`/`fitsAt` pulam, a agenda mostra "Feriado …: nome" e `requeueHolidayTasks()` reagenda as tarefas que
   caírem nele; ponto facultativo (F) só aparece como aviso. Só o admin muda o endereço (aba Empresa; `guard_company`).
-- O funcionário define o horário de trabalho (entrada, saída e almoço) em Menu → "Horário de trabalho e folgas"
+- O funcionário define o horário de trabalho (entrada, saída e almoço) em Minha conta → "Horário"
   (validação: entrada < almoço início < almoço fim < saída). Caixa **"Não tenho horário fixo de almoço"**
   (`profiles.noBreak`): `breakOf()` fica vazio e a Agenda (dia de hoje, própria) mostra **"Iniciar intervalo"**
   (`openBreakDialog()`: nome — Almoço/Café/Saída rápida ou livre — e duração) → `startBreak()` grava em `off`
   `{s, e, note, brk:1}`, pausa a tarefa em andamento (o que falta vai para logo depois do intervalo) e empurra as
   agendadas que colidirem, na mesma ordem. "Encerrar intervalo" (`endBreak()`) corta o intervalo agora.
   Intervalos não aparecem na lista de folgas; a Equipe mostra "Em intervalo (nome) até hh:mm"
-- **Hora extra programada** (Horário de trabalho e folgas → cartão "Hora extra", ou botão "Hora extra" na Agenda de hoje;
+- **Hora extra programada** (Minha conta → seção "Hora extra", ou botão "Hora extra" na Agenda de hoje;
   `openOvertime()`, ids `he_*`): dia + início/fim + motivo → `addOvertime()` grava em `profiles.extra`. As regras de agenda
   usam **janelas de trabalho** (`workWindows()` = expediente normal + horas extras do dia, inclusive em folga/feriado):
   `findSlot`, `fitsAt`, `isOutsideWorkHours` e a linha do tempo (faixa "Hora extra" + horários livres) passam a
@@ -274,12 +296,12 @@ já confirmadas, sem enviar e-mail, e para limpar tudo no final).
   para pendente o que estava marcado nela. **Hora extra registrada**: ao pausar/concluir (ou pausa automática), os
   minutos do trecho fora do expediente normal (`overtimeMin()`) somam em `task.ot` + histórico; aparece no cartão,
   no detalhe e no painel "Em andamento" — vale também para a imprevista (iniciar fora do horário com confirmação).
-- **Ausência parcial** (Horário de trabalho e folgas → "Registrar ausência parcial", `openPartialAbsence()`, ids `pa_*`):
+- **Ausência parcial** (Minha conta → Folgas e ausências → "Registrar", `openPartialAbsence()`, ids `pa_*`):
   dia + saída/volta + motivo (atalhos), com prévia das tarefas afetadas → `blockPeriod(s, e, note, 'part')` grava em
   `off` `{s, e, note, part:1}`; se já começou, pausa a tarefa em andamento; as agendadas que colidirem vão para depois,
   na mesma ordem. Aparece na lista de folgas (removível), na agenda ("Ausente: motivo") e na Equipe. `startBreak()`
   (intervalo) usa o mesmo `blockPeriod(..., 'brk')`.
-- **Ausente hoje** (Horário de trabalho e folgas → "Marcar hoje como ausente", com confirmação): `markAbsentToday()`
+- **Ausente hoje** (Minha conta → Folgas e ausências → "Marcar hoje como ausente", com confirmação): `markAbsentToday()`
   grava uma folga só do dia de hoje (`off` com `note:'Ausente'`) e leva as tarefas **agendadas** de hoje para o dia
   seguinte (`want` = amanhã; `placeByPriority`, pulando folgas/feriados; sem vaga na semana → pendente, e
   `scheduleNewWeek()` as encaixa na virada da semana). Iniciadas não se mexem. Desfaz removendo a folga "Ausente".

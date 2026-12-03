@@ -2,7 +2,7 @@
    Tipos de tarefa, modelos (pré-definidos pelo administrador) e quem pode receber cada tarefa.
 
    companies/<id>.taskModels = { <id>: {
-     n (nome), desc, cargo (chave do cargo dono), kind: 'comum' | 'etapas' | 'periodica',
+     n (nome), desc, cargos: [chave…] (cargos que recebem; `cargo` = o primeiro, como nos antigos), kind: 'comum' | 'etapas' | 'periodica',
      steps: [nome…] (etapas), rec: {n, u} (periódica), prio
    } }
 
@@ -18,12 +18,16 @@
 
 const TASK_KINDS = { comum: 'Comum', etapas: 'Por etapas', periodica: 'Periódica' };
 
-/** Modelos da empresa (com o id), por cargo e nome. */
+/** Cargos do modelo (um modelo pode servir a vários cargos: `cargos`; os antigos só têm `cargo`). */
+const modelCargos = (m) => (Array.isArray(m?.cargos) && m.cargos.length ? m.cargos : m?.cargo ? [m.cargo] : []);
+
+/** Modelos da empresa (com o id) que têm ao menos um cargo existente, por nome. */
 function taskModels() {
   const cargos = companyCargos();
   return Object.entries(state.company?.taskModels || {}).map(([id, m]) => ({ id, ...m }))
-    .filter((m) => cargos[m.cargo])
-    .sort((a, b) => String(cargos[a.cargo].n).localeCompare(String(cargos[b.cargo].n)) || String(a.n).localeCompare(String(b.n)));
+    .map((m) => ({ ...m, cargos: modelCargos(m).filter((k) => cargos[k]) }))
+    .filter((m) => m.cargos.length)
+    .sort((a, b) => String(a.n).localeCompare(String(b.n)));
 }
 const taskModel = (id) => (id && state.company?.taskModels?.[id] ? { id, ...state.company.taskModels[id] } : null);
 

@@ -67,6 +67,11 @@ const ui = {
   wsStep: 'dev',
   /** Exclusão de aparelho aguardando confirmação (id). */
   deviceDeleteArmed: null,
+  /** Configurar tarefas: categoria aberta em "Problemas" e cargo do filtro das pré-definidas ('' = todos). */
+  tcfgCat: '',
+  tmCargo: '',
+  /** Telas de configuração: seção para rolar depois de redesenhar (id da seção). */
+  jumpTo: null,
   /** Menu: lista de contas salvas aberta. */
   accountSwitcher: false,
   /** Duração escolhida em cada tarefa aberta antes de aceitar: { [id]: minutos }. */

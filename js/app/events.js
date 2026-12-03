@@ -96,8 +96,6 @@ async function onChange(e) {
     } else if (x.id === 'p_nb') {
       const box = $('.lunch-fields');
       if (box) box.hidden = x.checked;
-    } else if (x.id === 'f_rc') {
-      setRecurrenceOn(x.checked);
     } else if (x.classList.contains('cg-perm')) {
       await setCargoPermission(x.dataset.cargo, x.dataset.perm === 'manage' ? { devAccess: x.checked ? 'manage' : 'log' } : { stock: x.checked });
       say('Permissões do cargo salvas.');
@@ -147,6 +145,8 @@ function initEvents() {
   });
   document.addEventListener('change', (e) => saveDraft(e.target)); // selects e "manter conectado"
   document.addEventListener('keydown', onKeyDown);
+  // Telas de configuração: marca na navegação a seção que está à vista.
+  window.addEventListener('scroll', () => { if ($('.set-nav')) syncSettingsNav(); }, { passive: true });
   // Fundo do modal e da gaveta lateral fecham ao tocar.
   $('#md').addEventListener('click', (e) => { if (e.target.id === 'md') closeModal(); });
   $('#ov').addEventListener('click', () => { openNotifications(false); openMenu(false); });

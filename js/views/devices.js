@@ -150,18 +150,20 @@ const canDeleteDevice = (d) => isAdmin() || d.owner === state.uid;
 
 function viewWorkstationConfig() {
   const devices = Object.values(state.myDevices).sort((a, b) => byText((d) => d.area)(a, b) || a.created - b.created);
-  const deviceRow = (d) => '<div class="card"><div class="row between"><div><b>' + esc(d.name) + '</b>'
-    + '<div class="muted">' + esc(d.area) + when(d.ip, ' · IP ' + esc(d.ip)) + when(d.mac, ' · MAC ' + esc(d.mac)) + when(isRetired(d), ' · ' + esc(d.status)) + ' · cadastrado por ' + esc(nameOf(d.owner)) + '</div></div>'
-    + when(canDeleteDevice(d), '<button class="small danger" data-ddel="' + d.id + '">' + (ui.deviceDeleteArmed === d.id ? 'Confirmar exclusão' : 'Excluir') + '</button>')
-    + '</div></div>';
+  const deviceRow = (d) => settingsItem('<b>' + esc(d.name) + '</b>' + when(isRetired(d), ' ' + tag(esc(d.status))),
+    esc(d.area) + when(d.ip, ' · IP ' + esc(d.ip)) + when(d.mac, ' · MAC ' + esc(d.mac)) + ' · cadastrado por ' + esc(nameOf(d.owner)),
+    when(canDeleteDevice(d), '<button class="small danger" data-ddel="' + d.id + '">' + (ui.deviceDeleteArmed === d.id ? 'Confirmar exclusão' : 'Excluir') + '</button>'));
   const cargo = companyCargos()[state.me.ws?.cargo];
+  const cats = categorySection(myCategories());
 
-  // Só funcionários (o administrador faz tudo isso na aba Empresa).
-  return '<h1>Configurações de trabalho</h1>'
-    + '<div class="card"><b>Minha função</b><p class="muted mb-0">'
-    + esc(cargo?.n || 'Não definida') + ' — vê as categorias: ' + esc(myCategories().map((c) => c.name).join(', ') || 'nenhuma') + '.</p></div>'
-    + '<h2>Categorias e problemas</h2>'
-    + '<p class="muted">Toque numa categoria para editar os problemas de manutenção. Categorias com aparelhos só o administrador exclui.</p>'
-    + categoryManager(myCategories())
-    + '<h2>Aparelhos</h2>' + (each(devices, deviceRow) || emptyCard('Nenhum aparelho cadastrado.'));
+  // Só funcionários que cuidam dos aparelhos (o administrador faz tudo isso na aba Empresa).
+  return settingsPage('Configurações de trabalho', 'Seu cargo, as categorias de aparelho que você atende e os aparelhos delas.', [
+    { id: 'wc-cargo', nav: 'Meu cargo', title: 'Meu cargo', desc: 'Definido pelo administrador. Ele escolhe as categorias que você atende.',
+      body: settingsItem('<b>' + esc(cargo?.n || 'Não definido') + '</b>', esc(cargo ? cargoSummary(cargo) : '')) },
+    { ...cats, desc: 'Crie categorias e exclua as que não têm aparelhos (as com aparelhos, só o administrador). '
+      + 'Os problemas de cada categoria ficam em Configurar tarefas.' },
+    { id: 'wc-aparelhos', nav: 'Aparelhos', title: 'Aparelhos <span class="muted">(' + devices.length + ')</span>',
+      desc: 'Excluir: quem cadastrou ou o administrador. Para organizar e editar, use a Área de Trabalho.',
+      body: '<div class="set-list">' + (each(devices, deviceRow) || settingsEmpty('Nenhum aparelho cadastrado.')) + '</div>' },
+  ]);
 }

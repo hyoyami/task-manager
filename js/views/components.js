@@ -247,3 +247,40 @@ function deviceCard(d, own) {
 }
 
 const emptyCard = (text, center = false) => '<div class="card muted' + when(center, ' empty') + '">' + text + '</div>';
+
+// ---------- Telas de configuração (padrão único, sem emojis) ----------
+// Cabeçalho + navegação por seções (lateral no computador, faixa rolável no celular) + cartões de seção.
+// Seção: { id, nav, title, desc, body, foot, danger }. Itens falsos são ignorados.
+
+/** Marca de categoria sem emoji: a imagem PNG enviada ou a inicial do nome. */
+const categoryMark = (c) => (isDataUrl(c?.icon)
+  ? '<img class="cat-mark" src="' + esc(c.icon) + '" alt="">'
+  : '<span class="cat-mark" aria-hidden="true">' + esc(initial(c?.name || '?')) + '</span>');
+
+function settingsSection(s) {
+  return '<section class="set-sec' + when(s.danger, ' danger') + '" id="' + s.id + '">'
+    + '<div class="set-sec-head"><h2>' + s.title + '</h2>' + when(s.desc, '<p>' + s.desc + '</p>') + '</div>'
+    + '<div class="set-sec-body">' + s.body + '</div>'
+    + when(s.foot, '<div class="set-sec-foot">' + s.foot + '</div>') + '</section>';
+}
+
+function settingsPage(title, lead, sections) {
+  const list = sections.filter(Boolean);
+  return '<div class="set-page"><header class="set-top"><div class="set-eyebrow">Configurações</div>'
+    + '<h1>' + title + '</h1>' + when(lead, '<p class="muted">' + lead + '</p>') + '</header>'
+    + '<div class="set-layout"><div class="set-nav" role="navigation" aria-label="Seções">'
+    + each(list, (s, i) => '<button class="' + when(!i, 'on') + when(s.danger, ' danger') + '" data-sjump="' + s.id + '">' + esc(s.nav || s.title) + '</button>')
+    + '</div><div class="set-body">' + each(list, settingsSection) + '</div></div></div>';
+}
+
+/** Subgrupo dentro de uma seção (rótulo pequeno em caixa alta). */
+const settingsGroup = (label, body, extra = '') =>
+  '<div class="set-group"' + extra + '>' + when(label, '<div class="set-label">' + label + '</div>') + body + '</div>';
+
+/** Linha de lista: texto principal, detalhe e ações à direita. */
+const settingsItem = (main, meta = '', actions = '', attrs = '') =>
+  '<div class="set-item"' + attrs + '><div class="set-item-main">' + main + when(meta, '<div class="set-item-meta">' + meta + '</div>')
+  + '</div>' + when(actions, '<div class="set-item-actions">' + actions + '</div>') + '</div>';
+
+/** Lista vazia dentro de uma seção. */
+const settingsEmpty = (text) => '<div class="set-empty">' + text + '</div>';

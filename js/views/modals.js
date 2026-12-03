@@ -19,7 +19,7 @@ function closeModal() {
 
 // ---------- Tarefas ----------
 function openNewTask() {
-  openModal(newTaskForm() + closeButton('Cancelar'), { wide: true });
+  openModal(newTaskForm(), { wide: true });
 }
 
 /** Detalhes de tarefa concluída/cancelada (aba Tarefas › Histórico). */
@@ -237,35 +237,17 @@ function openDeviceLog(id) {
     + '<button id="dn_no">Fechar</button></div>', { wide: true });
 }
 
-/** Problemas de manutenção de uma categoria (editados pelo administrador, na aba Empresa). */
-function openCategory(area) {
-  ui.modal.category = area;
-  const list = problemsOf(area);
-  openModal('<h2>' + categoryIcon(categoryByName(area)) + esc(area) + '</h2>'
-    + '<p class="muted">Problemas de manutenção que o solicitante pode escolher ao criar uma tarefa para aparelhos desta categoria.</p>'
-    + (each(list, (n, i) => {
-      const rec = problemRecurrence(area, n);
-      return '<div class="row between nowrap list-row"><span>' + esc(n)
-        + (rec ? ' <span class="muted">· aviso ' + recurrenceLabel(rec) + '</span>' : '') + '</span>'
-        + '<span class="row nowrap gap-sm"><button class="small" data-pedit="' + i + '">Editar</button>'
-        + removeButton('data-pdel="' + i + '"', 'Excluir problema') + '</span></div>';
-    }) || '<p class="muted">Nenhum problema cadastrado.</p>')
-    + '<label>Novo problema</label><div class="row nowrap"><input type="text" id="pb_n" class="grow" placeholder="Ex.: Atolamento de papel">'
-    + '<button class="primary" id="pb_add">Adicionar</button></div>'
-    + closeButton());
-}
-
-/** Editar um problema da categoria: nome e aviso periódico padrão. */
+/** Editar um problema da categoria (Configurar tarefas → Problemas): nome e aviso periódico padrão. */
 function openProblemEdit(area, index) {
   const name = problemsOf(area)[index];
   if (name === undefined) return;
   ui.modal.category = area;
   ui.modal.problemIndex = index;
-  openModal('<h2>Editar problema</h2><p class="muted">' + categoryIcon(categoryByName(area)) + esc(area) + '</p>'
+  openModal('<h2>Editar problema</h2><p class="muted">Categoria: ' + esc(area) + '</p>'
     + '<label for="pb_en">Nome do problema</label><input type="text" id="pb_en" maxlength="60" value="' + esc(name) + '">'
     + recurrenceFields('pb', problemRecurrence(area, name))
     + '<p class="muted">Com aviso, ao escolher este problema na Nova tarefa a manutenção periódica já vem marcada com este intervalo.</p>'
-    + '<div class="row between mt-12"><button data-cat="' + esc(area) + '">← Voltar</button>'
+    + '<div class="row between mt-12"><button id="dn_no">Cancelar</button>'
     + '<button class="primary" id="pb_save">Salvar</button></div>');
   setTimeout(() => $('#pb_en')?.focus(), 50);
 }

@@ -36,13 +36,34 @@ PASSWORD = "senha-teste-123"
 
 
 def pick_emp(pg, uid):
-    """Nova tarefa: escolhe o cargo da pessoa (tarefa escrita na hora exige o cargo) e marca quem vai fazer."""
+    """Nova tarefa: escolhe o cargo da pessoa (chip) e marca quem vai fazer."""
     sel = f'.f_e[value="{uid}"]'
-    if pg.locator(sel).count() == 0 and pg.locator("#f_cg").count():
+    if pg.locator(sel).count() == 0:
         cargo = pg.evaluate(f"state.profiles['{uid}']?.ws?.cargo || Object.keys(companyCargos())[0]")
-        pg.select_option("#f_cg", cargo)
+        pg.click(f'[data-fcg="{cargo}"]')
         pg.wait_for_selector(sel, state="attached")
     pg.check(sel)
+
+
+def pick_cargo(pg, cargo):
+    """Nova tarefa: escolhe o cargo (chip)."""
+    pg.click(f'[data-fcg="{cargo}"]')
+
+
+def pick_dev(pg, dev):
+    """Nova tarefa: escolhe um cargo que cuida da categoria do aparelho (se preciso) e o aparelho."""
+    if pg.locator(f'#f_v option[value="{dev}"]').count() == 0:
+        cargo = pg.evaluate("(id) => { const a = state.devices[id].area; return Object.entries(companyCargos())"
+                            ".find(([k, c]) => c.devAccess !== 'log' && (c.cats || []).includes(a))[0]; }", dev)
+        pg.click(f'[data-fcg="{cargo}"]')
+    pg.select_option("#f_v", dev)
+
+
+def pick_model(pg, mid, cargo=None):
+    """Nova tarefa: escolhe o cargo (o primeiro do modelo) e a tarefa pré-definida."""
+    cargo = cargo or pg.evaluate("(id) => taskModel(id) && modelCargos(taskModel(id))[0]", mid)
+    pg.click(f'[data-fcg="{cargo}"]')
+    pg.click(f'[data-fmod="{mid}"]')
 
 def serve():
     """Servidor HTTP local para a pasta do projeto (como o iniciar.sh)."""
@@ -240,7 +261,7 @@ def main():
 
             # Solicitante abre uma manutenção para o funcionário → aparelho fica Inoperante.
             sol.click("#nfab")
-            sol.pg.select_option("#f_v", dev_id)
+            pick_dev(sol.pg, dev_id)
             sol.wait()
             pick_emp(sol.pg, func_id)
             sol.click('[data-pk="Limpeza"]')
@@ -263,7 +284,7 @@ def main():
             sol.click("#nfab")
             sol.pg.fill("#f_t", "Aberta E2E")
             sol.pg.fill("#f_d", "Sem responsável")
-            sol.pg.select_option("#f_cg", "ti")  # tarefa escrita na hora: para o cargo Manutenção
+            pick_cargo(sol.pg, "ti")  # tarefa escrita na hora: para o cargo Manutenção
             sol.click("#f_go")
             func.pg.wait_for_function("openTasksForMe().some(t => t.title === 'Aberta E2E')", timeout=15000)
             admin.pg.wait_for_function("openTasksForMe().some(t => t.title === 'Aberta E2E')", timeout=15000)
@@ -278,7 +299,7 @@ def main():
             sol.click("#nfab")
             sol.pg.fill("#f_t", "Aberta para a solicitante")
             sol.pg.fill("#f_d", "Quem é da Impressão pode pegar")
-            sol.pg.select_option("#f_cg", "impressao")
+            pick_cargo(sol.pg, "impressao")
             sol.click("#f_go")
             sol.pg.wait_for_function("allTasks().some(t => t.title === 'Aberta para a solicitante')", timeout=15000)
             sol_pool = sol.pg.evaluate("allTasks().find(t => t.title === 'Aberta para a solicitante').id")
@@ -373,10 +394,10 @@ def main():
             # Quem abre tarefas já vê o problema com aviso na Nova tarefa (periódica marcada ao escolher).
             # (Usa o admin: a tela do solicitante perdeu o aparelho na tentativa de exclusão bloqueada acima.)
             admin.click("#nfab")
-            admin.pg.select_option("#f_v", dev_id)
+            pick_dev(admin.pg, dev_id)
             admin.wait()
             admin.click('[data-pk="Esvaziamento E2E"]')
-            assert admin.pg.is_checked("#f_rc") and admin.pg.input_value("#f_rn") == "2"
+            assert "a cada 2 meses" in admin.pg.inner_text("#mdb") and admin.pg.input_value("#f_p") == "alta"
             admin.click("#dn_no")
             # O funcionário pode gravar a próxima ocorrência de uma periódica (só programada e com rec).
             cid = func.pg.evaluate("state.company.id")

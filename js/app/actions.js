@@ -151,19 +151,22 @@ async function armDeviceDelete(id) {
 }
 
 async function addProblem() {
-  const area = ui.modal.category;
+  const area = problemArea();
   const name = $('#pb_n').value.trim();
   const list = problemsOf(area);
+  if (!area) return say('Cadastre uma categoria de aparelho antes.');
   if (!name) return say('Informe o problema.');
   if (list.some((x) => x.toLowerCase() === name.toLowerCase())) return say('Esse problema já existe.');
   await saveProblems(area, [...list, name]);
-  openCategory(area);
+  clearFields('pb_n');
+  say('Problema adicionado em ' + area + '.');
+  render();
 }
 
 async function removeProblem(index) {
-  const area = ui.modal.category;
-  await deleteProblem(area, index);
-  openCategory(area);
+  await deleteProblem(problemArea(), +index);
+  say('Problema excluído.');
+  render();
 }
 
 async function submitProblemEdit() {
@@ -176,7 +179,8 @@ async function submitProblemEdit() {
   if (error) return say(error);
   await saveProblem(area, index, name, rec);
   say('Problema salvo.');
-  openCategory(area);
+  closeModal();
+  render();
 }
 
 /** Solicitante: anotação no log do aparelho (pela função do banco). */
@@ -437,11 +441,11 @@ async function moveStep(value) {
 const discardModelForm = () => $$('[id^="tm_"]').forEach((el) => el.removeAttribute('id'));
 async function saveModelForm() {
   const n = $('#tm_n').value.trim();
-  const cargo = $('#tm_c').value;
+  const cargos = $$('.tm_c:checked').map((x) => x.value);
   const kind = $('#tm_k').value;
   if (!n) return say('Informe o nome do modelo.');
-  if (!cargo) return say('Escolha o cargo do modelo.');
-  const model = { n, desc: $('#tm_d').value.trim(), cargo, kind, prio: $('#tm_p').value };
+  if (!cargos.length) return say('Escolha ao menos um cargo.');
+  const model = { n, desc: $('#tm_d').value.trim(), cargo: cargos[0], cargos, kind, prio: $('#tm_p').value };
   if (kind === 'etapas') {
     model.steps = $('#tm_s').value.split('\n').map((x) => x.trim()).filter(Boolean);
     if (model.steps.length < 2) return say('Informe ao menos duas etapas (uma por linha).');
@@ -452,8 +456,8 @@ async function saveModelForm() {
     model.rec = { n: rn, u: $('#tm_ru').value };
   }
   const editing = ui.modelEdit;
-  if (taskModels().some((m) => m.id !== editing && m.cargo === cargo && m.n.toLowerCase() === n.toLowerCase())) {
-    return say('Esse cargo já tem um modelo com esse nome.');
+  if (taskModels().some((m) => m.id !== editing && m.cargos.some((k) => cargos.includes(k)) && m.n.toLowerCase() === n.toLowerCase())) {
+    return say('Um desses cargos já tem um modelo com esse nome.');
   }
   await saveTaskModel(editing || null, model);
   ui.modelEdit = null;
@@ -818,7 +822,8 @@ const ACTIONS_BY_ID = {
 const ACTIONS_BY_DATA = {
   // Navegação
   tab: (v) => goTo(v),
-  go: (v) => { openMenu(false); ui.wsStep = 'dev'; goTo(v); },
+  go: (v) => { openMenu(false); ui.wsStep = 'dev'; const [tab, sec] = v.split('#'); if (sec) ui.jumpTo = sec; goTo(tab); },
+  sjump: (v) => jumpToSection(v),
   ag: (v) => { ui.agendaEmp = v; goTo('agenda'); },
   tf: (v) => { ui.taskFilter = v; render(); },
   stin: (v) => openStockMove(v, 'in'),
@@ -863,6 +868,9 @@ const ACTIONS_BY_DATA = {
   send: (v) => { ui.presetEmp = v; openNewTask(); },
   tsec: (v) => { ui.teamOpen = { ...(ui.teamOpen || {}), [v]: !ui.teamOpen?.[v] }; render(); },
   pk: (v) => toggleProblem(v),
+  fcg: (v) => pickNewTaskCargo(v),
+  fmod: (v) => pickNewTaskModel(v),
+  fp: (v) => pickNewTaskPriority(v),
   // Aparelhos e categorias
   dev: (v) => openDevice(v),
   rodev: (v) => openDeviceReadOnly(v),
@@ -876,12 +884,15 @@ const ACTIONS_BY_DATA = {
   devdism: (v) => openDeviceRetire(v, 'dism'),
   devback: (v) => openDeviceBack(v),
   csdel: async (v) => { await deleteDevice(v); say('Aparelho removido.'); render(); },
-  cat: (v) => openCategory(v),
+  // Problemas dos aparelhos (Configurar tarefas): "Problemas" de uma categoria abre a seção já nela.
+  cat: (v) => { ui.tcfgCat = v; ui.jumpTo = 'tc-problemas'; goTo('tmodels'); },
+  tcat: (v) => { ui.tcfgCat = v; render(); },
+  pkedit: (v) => { const [area, i] = splitTutorialKey(v); openProblemEdit(area, +i); },
   cdel: (v) => openCategoryDelete(v),
   grename: (v) => openGroupRename(v),
   gungroup: async (v) => { await ungroup(v); say('Grupo desfeito.'); render(); },
   pdel: removeProblem,
-  pedit: (v) => openProblemEdit(ui.modal.category, +v),
+  pedit: (v) => openProblemEdit(problemArea(), +v),
   // Tutoriais
   tut: (v) => openTutorial(...splitTutorialKey(v)),
   tdel: removeTutorialStep,
@@ -894,7 +905,8 @@ const ACTIONS_BY_DATA = {
   invcopy: (v) => copyText(inviteLink(v), 'Link copiado.'),
   invdel: removeInvite,
   cgdel: removeCargo,
-  tmedit: (v) => { ui.modelEdit = v; ui.modelDeleteArmed = null; discardModelForm(); render(); setTimeout(() => $('#tm_form')?.scrollIntoView({ block: 'start' }), 30); },
+  tmedit: (v) => { ui.modelEdit = v; ui.modelDeleteArmed = null; discardModelForm(); ui.jumpTo = 'tc-form'; render(); },
+  tmcg: (v) => { ui.tmCargo = v; render(); },
   tmdel: armModelDelete,
   // Folgas
   rm: removeTimeOff,

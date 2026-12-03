@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Configurações da conta, tema, horário de trabalho, folgas e tela de login.
+   Minha conta (perfil, tema, horário de trabalho, folgas, segurança) e tela de login.
    ========================================================================== */
 'use strict';
 
@@ -12,109 +12,105 @@ function applyTheme(theme) {
   storage.set(THEME_KEY, theme);
 }
 
-function themeCard() {
+function themeControl() {
   const t = currentTheme();
-  return '<div class="card"><b>Tema</b><p class="muted">Escolha a aparência do sistema.</p><div class="row">'
-    + '<button class="small' + when(t === 'light', ' primary') + '" data-th="light">Normal (claro)</button>'
-    + '<button class="small' + when(t === 'dark', ' primary') + '" data-th="dark">Noturno (escuro)</button></div></div>';
-}
-
-// ---------- Configurações da conta ----------
-function viewAccount() {
-  const me = state.me;
-  return '<h1>Configurações da conta</h1>' + themeCard()
-    + '<div class="card"><b>Dados</b><label>Nome</label><input type="text" id="p_n" value="' + esc(me.name) + '">'
-    + '<label for="p_u">Nome de usuário</label><input type="text" id="p_u" maxlength="30" autocapitalize="none" spellcheck="false" value="' + esc(me.username || '') + '">'
-    + '<p><button class="primary" id="p_go">Salvar</button></p></div>'
-    + '<div class="card"><b>E-mail</b><div class="muted">' + esc(me.email || '—') + '</div>'
-    + '<label>Novo e-mail</label><input type="text" id="em_n" inputmode="email" autocomplete="email">'
-    + '<label>Senha atual</label><input type="password" id="em_p" autocomplete="current-password">'
-    + '<p><button class="small primary" id="em_go">Alterar e-mail</button></p></div>'
-    + '<div class="card"><b>Senha</b>'
-    + '<label>Senha atual</label><input type="password" id="pw_c" autocomplete="current-password">'
-    + '<label>Nova senha</label><input type="password" id="pw_n" autocomplete="new-password">'
-    + '<p><button class="small primary" id="pw_go">Alterar senha</button></p></div>'
-    + when(isEmployee(), '<p class="row"><button class="small" data-go="folgas">Horário de trabalho e folgas</button>'
-      + when(isMember(state.me) && !logOnlyDevices(), '<button class="small" data-go="wcfg">Configurações de trabalho</button>') + '</p>')
-    + '<div class="card danger-zone"><b>Excluir conta</b>'
-    + (ownsCompany()
-      ? '<p class="muted">Você é o administrador de <b>' + esc(state.company?.name || 'uma empresa') + '</b>. '
-        + 'Para excluir a sua conta, exclua a empresa antes (aba Empresa).</p>'
-      : '<p class="muted">Apaga a sua conta e o seu acesso. Tarefas abertas que você pediu são canceladas; '
-        + 'as que você executaria voltam a ficar abertas para a equipe. Não dá para desfazer.</p>'
-        + '<p class="mb-0"><button class="small danger" id="xa_open">Excluir minha conta</button></p>')
-    + '</div>';
+  return '<div class="segmented" role="group" aria-label="Tema">'
+    + '<button class="seg' + when(t === 'light', ' on') + '" data-th="light">Claro</button>'
+    + '<button class="seg' + when(t === 'dark', ' on') + '" data-th="dark">Escuro</button></div>';
 }
 
 /** O usuário logado é o administrador (dono) de uma empresa? */
 const ownsCompany = () => Object.values(state.companies).some((c) => c.admin === state.uid);
 
-// ---------- Horário de trabalho e folgas ----------
 const timeField = (id, label, value) =>
   '<div><label for="' + id + '">' + label + '</label><input type="time" id="' + id + '" value="' + esc(value) + '"></div>';
 
-function workHoursCard(p) {
-  return '<div class="card"><b>Horário de trabalho</b>'
-    + '<p class="muted">Defina sua jornada diária e o intervalo para almoço. A agenda só usa horários dentro dela.</p>'
-    + '<div class="grid-2">' + timeField('p_s', 'Entrada', p.start) + timeField('p_e', 'Saída', p.end) + '</div>'
-    + '<label class="check"><input type="checkbox" id="p_nb"' + when(p.noBreak, ' checked') + '>'
-    + 'Não tenho horário fixo de almoço</label>'
-    + '<p class="muted">Marcado, a agenda não reserva o almoço: você usa o botão <b>Iniciar intervalo</b> na Agenda quando parar.</p>'
-    + '<div class="grid-2 lunch-fields"' + when(p.noBreak, ' hidden') + '>' + timeField('p_bs', 'Almoço — início', p.bs) + timeField('p_be', 'Almoço — fim', p.be) + '</div>'
-    + '<p><button class="primary" id="wh_go">Salvar horário</button></p></div>';
+// ---------- Minha conta (perfil, aparência, jornada, folgas, segurança) ----------
+function viewAccount() {
+  const me = state.me;
+  const works = isActiveMember() && isEmployee();
+  const p = works ? profileOf(state.uid) : null;
+  const who = isActiveMember() ? esc(cargoName(me)) + ' · ' + esc(state.company.name) : 'Sem empresa';
+  return settingsPage('Minha conta', 'Seus dados, aparência, horário de trabalho, folgas e segurança.', [
+    { id: 'acc-perfil', nav: 'Perfil', title: 'Perfil', desc: 'Como você aparece para a equipe.',
+      body: '<div class="set-identity">' + avatar(me.id, me.name, 44) + '<div><b>' + esc(me.name) + '</b>'
+        + '<div class="muted">' + who + '</div></div></div>'
+        + '<div class="grid-2"><div><label for="p_n">Nome</label><input type="text" id="p_n" value="' + esc(me.name) + '"></div>'
+        + '<div><label for="p_u">Nome de usuário</label><input type="text" id="p_u" maxlength="30" autocapitalize="none" spellcheck="false" value="' + esc(me.username || '') + '"></div></div>',
+      foot: '<button class="primary" id="p_go">Salvar perfil</button>' },
+    { id: 'acc-tema', nav: 'Aparência', title: 'Aparência', desc: 'Vale só para este aparelho.',
+      body: settingsItem('<b>Tema</b>', 'Claro para o dia; escuro para ambientes com pouca luz.', themeControl()) },
+    works && workHoursSection(p),
+    works && timeOffSection(p),
+    works && overtimeSection(p),
+    { id: 'acc-seg', nav: 'Segurança', title: 'Segurança', desc: 'E-mail de acesso e senha. As duas mudanças pedem a senha atual.',
+      body: settingsGroup('E-mail', '<p class="muted">Atual: <b>' + esc(me.email || '—') + '</b></p>'
+          + '<div class="grid-2"><div><label for="em_n">Novo e-mail</label><input type="text" id="em_n" inputmode="email" autocomplete="email"></div>'
+          + '<div><label for="em_p">Senha atual</label><input type="password" id="em_p" autocomplete="current-password"></div></div>'
+          + '<div class="set-actions"><button class="primary" id="em_go">Alterar e-mail</button></div>')
+        + settingsGroup('Senha', '<div class="grid-2"><div><label for="pw_c">Senha atual</label><input type="password" id="pw_c" autocomplete="current-password"></div>'
+          + '<div><label for="pw_n">Nova senha</label><input type="password" id="pw_n" autocomplete="new-password"></div></div>'
+          + '<div class="set-actions"><button class="primary" id="pw_go">Alterar senha</button></div>') },
+    { id: 'acc-excluir', nav: 'Excluir conta', title: 'Excluir conta', danger: true,
+      desc: ownsCompany()
+        ? 'Você é o administrador de <b>' + esc(state.company?.name || 'uma empresa') + '</b>. Para excluir a sua conta, exclua a empresa antes (aba Empresa).'
+        : 'Apaga a sua conta e o seu acesso. Tarefas abertas que você pediu são canceladas; as que você executaria voltam a ficar abertas para a equipe. Não dá para desfazer.',
+      body: '', foot: when(!ownsCompany(), '<button class="danger" id="xa_open">Excluir minha conta</button>') },
+  ]);
 }
 
-/** "Ausente hoje": folga só do dia de hoje; as tarefas de hoje vão para o dia seguinte. */
-function absentCard(p) {
+// ---------- Horário de trabalho e folgas (seções de Minha conta) ----------
+function workHoursSection(p) {
+  return { id: 'acc-jornada', nav: 'Horário', title: 'Horário de trabalho',
+    desc: 'Sua jornada diária e o intervalo de almoço. A agenda só encaixa tarefas dentro dela.',
+    body: '<div class="grid-2">' + timeField('p_s', 'Entrada', p.start) + timeField('p_e', 'Saída', p.end) + '</div>'
+      + '<div class="grid-2 lunch-fields"' + when(p.noBreak, ' hidden') + '>' + timeField('p_bs', 'Almoço — início', p.bs) + timeField('p_be', 'Almoço — fim', p.be) + '</div>'
+      + '<label class="check set-check"><input type="checkbox" id="p_nb"' + when(p.noBreak, ' checked') + '>'
+      + '<span>Não tenho horário fixo de almoço<span class="muted">A agenda não reserva o almoço; use <b>Iniciar intervalo</b> na Agenda quando parar.</span></span></label>',
+    foot: '<button class="primary" id="wh_go">Salvar horário</button>' };
+}
+
+/** Folga semanal, ausente hoje, ausência parcial e folgas pontuais. */
+function timeOffSection(p) {
   const day = startOfDay(Date.now());
   const today = new Date(day).toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit' });
-  if (isAbsentOn(p, day)) {
-    return '<div class="card"><b>Ausente hoje</b><p class="muted mb-0">Você está marcado como <b>ausente</b> hoje (' + esc(today)
-      + '). Para desfazer, remova a folga "Ausente" na lista abaixo.</p></div>';
-  }
-  const n = scheduledOnDay(day).length;
-  return '<div class="card"><b>Ausente hoje</b>'
-    + '<p class="muted">Não vai trabalhar hoje (' + esc(today) + ')? Marque o dia como ausente: vale só para hoje, e '
-    + (n ? 'as <b>' + plural(n, 'tarefa agendada', 'tarefas agendadas') + '</b> para hoje vão' : 'as tarefas agendadas para hoje iriam')
-    + ' para o dia seguinte.</p>'
-    + '<p class="mb-0"><button class="danger" id="ab_open">Marcar hoje como ausente</button></p></div>';
+  const absent = isAbsentOn(p, day);
+  const n = absent ? 0 : scheduledOnDay(day).length;
+  const offs = (p.off || []).map((o, i) => ({ ...o, i })).filter((o) => !o.brk);
+  return { id: 'acc-folgas', nav: 'Folgas e ausências', title: 'Folgas e ausências',
+    desc: 'Dias e horários em que você não trabalha. As tarefas que caírem neles são reagendadas.',
+    body: settingsGroup('Folga semanal', '<div class="chips">'
+        + each(WEEKDAYS_SHORT, (d, i) => '<label class="chip check-chip"><input type="checkbox" class="wk" value="' + i + '"'
+          + when((p.wk || []).includes(i), ' checked') + '>' + d + '</label>') + '</div>'
+        + '<div class="set-actions"><button class="primary" id="wk_go">Salvar folga semanal</button></div>')
+      + settingsGroup('Hoje e por algumas horas',
+        settingsItem('<b>Ausente hoje</b>', absent
+          ? 'Você está marcado como ausente hoje (' + esc(today) + '). Para desfazer, remova a folga "Ausente" abaixo.'
+          : 'Vale só para hoje (' + esc(today) + '); ' + (n ? plural(n, 'tarefa agendada vai', 'tarefas agendadas vão') : 'as tarefas agendadas iriam')
+            + ' para o dia seguinte.',
+          when(!absent, '<button class="danger" id="ab_open">Marcar hoje como ausente</button>'))
+        + settingsItem('<b>Ausência parcial</b>', 'Saída por algumas horas (médico, banco). As tarefas do período vão para depois, na mesma ordem.',
+          '<button id="pa_open">Registrar</button>'))
+      + settingsGroup('Folgas pontuais', '<div class="grid-3"><div><label for="o_s">De</label><input type="date" id="o_s"></div>'
+        + '<div><label for="o_e">Até</label><input type="date" id="o_e"></div>'
+        + '<div><label for="o_n">Motivo</label><input type="text" id="o_n" placeholder="Ex.: Férias"></div></div>'
+        + '<div class="set-actions"><button class="primary" id="o_go">Adicionar folga</button></div>'
+        + '<div class="set-list">' + (each(offs, (o) => settingsItem(
+          '<b>' + (o.part ? 'Ausência parcial' : esc(o.note || 'Folga')) + '</b>',
+          o.part ? fmtDay(o.s) + ' · ' + fmtTime(o.s) + '–' + fmtTime(o.e) + when(o.note, ' · ' + esc(o.note))
+            : fmtDay(o.s) + (o.e - 1 > o.s + 86400000 ? ' a ' + fmtDay(o.e - 1) : ''),
+          '<button class="small danger" data-rm="' + o.i + '">Remover</button>')) || settingsEmpty('Nenhuma folga registrada.')) + '</div>') };
 }
 
 /** Hora extra programada: a agenda passa a usar esse horário (e um dia de folga, se for o caso). */
-function overtimeCard(p) {
+function overtimeSection(p) {
   const now = Date.now();
   const list = (p.extra || []).map((x, i) => ({ ...x, i })).filter((x) => x.e > now);
-  return '<div class="card"><b>Hora extra</b>'
-    + '<p class="muted">Vai trabalhar além do horário (ou num dia de folga)? Programe a hora extra: a agenda passa a usar esse '
-    + 'tempo para encaixar tarefas e iniciar nele não pede confirmação. O tempo trabalhado fora do expediente fica registrado '
-    + 'em cada tarefa.</p>'
-    + each(list, (x) => '<div class="row between muted"><span><b>Hora extra</b> · ' + fmtDay(x.s) + ' ' + fmtTime(x.s) + '–' + fmtTime(x.e)
-      + when(x.note, ' ' + esc(x.note)) + '</span><button class="small danger" data-herm="' + x.i + '">Remover</button></div>')
-    + '<p class="mb-0"><button id="he_open">Programar hora extra</button></p></div>';
-}
-
-function viewTimeOff() {
-  const p = profileOf(state.uid);
-  return '<h1>Horário de trabalho e folgas</h1>' + workHoursCard(p)
-    + '<div class="card"><b>Folga semanal</b>'
-    + '<p class="muted">Marque os dias da semana em que você não trabalha (ex.: sábado e domingo).</p><div class="row gap-lg">'
-    + each(WEEKDAYS_SHORT, (n, i) => '<label class="check day"><input type="checkbox" class="wk" value="' + i + '"'
-      + when((p.wk || []).includes(i), ' checked') + '>' + n + '</label>')
-    + '</div><p><button class="primary" id="wk_go">Salvar folga semanal</button></p></div>'
-    + absentCard(p)
-    + overtimeCard(p)
-    + '<div class="card"><b>Ausência parcial</b>'
-    + '<p class="muted">Precisa sair por algumas horas (médico, banco, assunto pessoal)? Registre o período: a agenda não usa '
-    + 'esse horário e as tarefas que caírem nele vão para depois, na mesma ordem.</p>'
-    + '<p class="mb-0"><button id="pa_open">Registrar ausência parcial</button></p></div>'
-    + '<h2>Folgas pontuais</h2><div class="card"><div class="row">'
-    + '<div><label>De</label><input type="date" id="o_s"></div><div><label>Até</label><input type="date" id="o_e"></div></div>'
-    + '<label>Motivo</label><input type="text" id="o_n"><p><button class="small" id="o_go">Adicionar</button></p>'
-    + each(p.off || [], (o, i) => (o.brk ? '' : '<div class="row between muted"><span>'
-      + (o.part ? '<b>Ausência parcial</b> · ' + fmtDay(o.s) + ' ' + fmtTime(o.s) + '–' + fmtTime(o.e) : fmtDay(o.s) + ' → ' + fmtDay(o.e - 1))
-      + ' ' + esc(o.note || '')
-      + '</span><button class="small danger" data-rm="' + i + '">Remover</button></div>'))
-    + '</div>';
+  return { id: 'acc-extra', nav: 'Hora extra', title: 'Hora extra',
+    desc: 'Vai trabalhar além do horário ou num dia de folga? Programe: a agenda usa esse tempo e o trabalhado fora do expediente fica registrado em cada tarefa.',
+    body: '<div class="set-list">' + (each(list, (x) => settingsItem('<b>' + fmtDay(x.s) + ' · ' + fmtTime(x.s) + '–' + fmtTime(x.e) + '</b>',
+      esc(x.note || ''), '<button class="small danger" data-herm="' + x.i + '">Remover</button>')) || settingsEmpty('Nenhuma hora extra programada.')) + '</div>',
+    foot: '<button class="primary" id="he_open">Programar hora extra</button>' };
 }
 
 // ---------- Login / cadastro ----------

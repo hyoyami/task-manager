@@ -30,12 +30,57 @@ const VIEWS = {
   workstation: [viewWorkstation, (p) => p.role === 'admin' || (isMember(p) && !logOnlyDevices(p))],
   wcfg: [viewWorkstationConfig, (p) => isMember(p) && !logOnlyDevices(p)],
   estoque: [viewStock, (p) => hasStock(p)],
-  folgas: [viewTimeOff, []],
   empresa: [viewCompany, ['admin']],
-  tmodels: [viewTaskModels, ['admin']],
+  tmodels: [viewTaskModels, (p) => p.role === 'admin' || (isMember(p) && !logOnlyDevices(p))],
   perfil: [viewAccount, []],
   tutoriais: [viewTutorials, []],
 };
+
+/** Telas de configuração (padrão settingsPage): mais largas, com navegação por seções. */
+const SETTINGS_TABS = ['perfil', 'tmodels', 'wcfg', 'empresa', 'tutoriais'];
+
+/** Atalhos antigos: aba → [aba atual, seção]. */
+const TAB_ALIASES = { folgas: ['perfil', 'acc-jornada'] };
+
+/** Depois de redesenhar: rola até a seção pedida (ui.jumpTo), uma vez. */
+function jumpToPendingSection() {
+  const id = ui.jumpTo;
+  if (!id) return syncSettingsNav();
+  ui.jumpTo = null;
+  requestAnimationFrame(() => jumpToSection(id, false));
+}
+
+/** Rola até a seção da tela de configuração e marca o item na navegação. */
+function jumpToSection(id, smooth = true) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const top = el.getBoundingClientRect().top + window.scrollY - settingsOffset();
+  window.scrollTo({ top, behavior: smooth ? 'smooth' : 'auto' });
+  markSettingsNav(id);
+}
+
+/** Altura do cabeçalho fixo (+ faixa de seções, no celular). */
+function settingsOffset() {
+  const header = $('#top')?.offsetHeight || 0;
+  const nav = document.querySelector('.set-nav');
+  const navH = nav && innerWidth < 900 ? nav.offsetHeight : 0;
+  return header + navH + 12;
+}
+
+function markSettingsNav(id) {
+  $$('.set-nav [data-sjump]').forEach((b) => b.classList.toggle('on', b.dataset.sjump === id));
+}
+
+/** Rolagem: a seção visível fica marcada na navegação. */
+function syncSettingsNav() {
+  const secs = $$('.set-sec');
+  if (!secs.length) return;
+  const limit = settingsOffset() + 8;
+  let current = secs[0].id;
+  for (const s of secs) if (s.getBoundingClientRect().top <= limit) current = s.id;
+  if (innerHeight + scrollY >= document.documentElement.scrollHeight - 4) current = secs[secs.length - 1].id;
+  markSettingsNav(current);
+}
 
 function canSee(tab, profile) {
   const view = VIEWS[tab];
@@ -45,6 +90,7 @@ function canSee(tab, profile) {
 }
 
 function goTo(tab) {
+  if (TAB_ALIASES[tab]) [tab, ui.jumpTo] = TAB_ALIASES[tab];
   ui.tab = tab;
   render();
 }
@@ -101,7 +147,9 @@ function render() {
   $('#nav').innerHTML = navHtml();
   $('#nfab').classList.toggle('show', canRequest());
   $('#app').classList.toggle('wide', ui.tab === 'agenda');
+  $('#app').classList.toggle('settings', SETTINGS_TABS.includes(ui.tab));
   renderApp(VIEWS[ui.tab][0]());
+  jumpToPendingSection();
 }
 
 function renderLoggedOut() {

@@ -74,10 +74,12 @@ todo mundo do que mudou.
 
 **Tarefas**
 - Tarefa direcionada a uma pessoa ou **aberta para a equipe** (o primeiro que aceitar fica com ela) — sempre filtrada pelo
-  **cargo**: pedidos de manutenção (com aparelho) só para quem cuida dos aparelhos; as demais, para o cargo escolhido.
-- Três tipos: **comum**, **por etapas** (conclui uma etapa de cada vez) e **periódica** (ao concluir, a próxima já nasce marcada;
-  a primeira data é escolhida por quem cria).
-- **Modelos de tarefa** por cargo, configurados pelo administrador (menu → Configurar tarefas).
+  **cargo** escolhido por quem cria.
+- **Nova tarefa em 3 cliques**: escolha o cargo, toque numa tarefa pré-definida dele (ou escreva outra) e envie. Descrição,
+  aparelho, responsável e prioridade são opcionais e já vêm com padrão.
+- Três tipos: **comum**, **por etapas** (conclui uma etapa de cada vez) e **periódica** (ao concluir, a próxima já nasce marcada).
+- **Tarefas pré-definidas** (modelos) configuradas pelo administrador (menu → Configurar tarefas), cada uma para **um ou
+  mais cargos**. Periódica só se define ali (ou no aviso padrão do problema do aparelho).
 - Filtros por quem criou e por quem executa; histórico individual; notificações em tempo real.
 
 **Área de Trabalho (aparelhos)**
@@ -97,6 +99,14 @@ todo mundo do que mudou.
 - Endereço pelo **CEP** (rua, bairro e cidade preenchidos sozinhos) e feriados da cidade carregados automaticamente.
 - Tema claro e escuro.
 
+**Configurações**
+- Telas de configuração no mesmo padrão: navegação por seções (coluna lateral no computador, faixa fixa no celular) e
+  cartões com as ações no rodapé.
+- **Minha conta** reúne perfil, aparência, horário de trabalho, folgas e ausências, hora extra e segurança.
+- **Configurar tarefas** reúne tudo o que aparece na Nova tarefa: tarefas pré-definidas, tarefas periódicas (inclusive a
+  periódica padrão do cargo, como "Reabastecer Tinta") e os problemas dos aparelhos de cada categoria.
+- Menu organizado em Configurações, Ferramentas e Sessão; a aba Empresa traz dados, pedidos, convites, membros, cargos e categorias.
+
 ## Telas
 
 <table>
@@ -110,19 +120,27 @@ todo mundo do que mudou.
   </tr>
   <tr>
     <td><img src="docs/img/equipe.png" alt="Aba Equipe com um cartão por pessoa: cargo, progresso da tarefa em andamento, fila, pausadas e concluídas"><br><sub><b>Equipe</b> — cartão de cada pessoa: cargo, disponibilidade, progresso da tarefa em andamento, quantas estão na fila, pausadas e concluídas (listas que abrem e fecham) e "+" para criar uma tarefa já para ela.</sub></td>
-    <td><img src="docs/img/empresa.png" alt="Aba Empresa com endereço e feriados"><br><sub><b>Empresa</b> — endereço pelo CEP e feriados da cidade (administrador).</sub></td>
+    <td><img src="docs/img/empresa.png" alt="Aba Empresa com navegação por seções"><br><sub><b>Empresa</b> — dados, endereço e feriados, pedidos, convites, membros, cargos e categorias (administrador).</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/img/nova-tarefa.png" alt="Janela de nova tarefa com aparelho e manutenção periódica"><br><sub><b>Nova tarefa</b> — aparelho, problema da categoria e aviso periódico.</sub></td>
+    <td><img src="docs/img/nova-tarefa.png" alt="Janela de nova tarefa em três blocos: cargo, tarefa e detalhes"><br><sub><b>Nova tarefa</b> — cargo → tarefa → Enviar; aparelho, problema, quem faz e prioridade já vêm com padrão.</sub></td>
     <td><img src="docs/img/aparelho-log.png" alt="Janela do aparelho com status e log"><br><sub><b>Aparelho</b> — status e log automático de cada manutenção.</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/img/configurar-tarefas.png" alt="Aba Configurar tarefas com modelos por cargo"><br><sub><b>Configurar tarefas</b> — modelos por cargo: comum, por etapas e periódica (administrador).</sub></td>
-    <td><img src="docs/img/nova-tarefa-etapas.png" alt="Nova tarefa a partir de um modelo por etapas"><br><sub><b>Nova tarefa pelo modelo</b> — as etapas já vêm prontas e só o cargo do modelo pode receber.</sub></td>
+    <td><img src="docs/img/configurar-tarefas.png" alt="Configurar tarefas com tarefas pré-definidas, periódicas e problemas"><br><sub><b>Configurar tarefas</b> — tarefas pré-definidas, periódicas e problemas dos aparelhos, numa só tela.</sub></td>
+    <td><img src="docs/img/nova-tarefa-etapas.png" alt="Nova tarefa a partir de um modelo por etapas"><br><sub><b>Tarefa pré-definida</b> — ao escolher o cargo aparecem as tarefas dele; as etapas já vêm prontas.</sub></td>
   </tr>
   <tr>
     <td><img src="docs/img/tarefa-etapas.png" alt="Tarefa por etapas em andamento"><br><sub><b>Tarefa por etapas</b> — conclui uma etapa de cada vez; a última conclui a tarefa.</sub></td>
     <td><img src="docs/img/estoque.png" alt="Aba Estoque com indicadores, faixas de risco e movimentações"><br><sub><b>Estoque</b> — saldo, consumo por dia, quantos dias dura, faixas de risco e movimentações.</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/img/minha-conta.png" alt="Minha conta com navegação por seções"><br><sub><b>Minha conta</b> — perfil, aparência, horário, folgas e ausências, hora extra e segurança numa só tela.</sub></td>
+    <td align="center"><img src="docs/img/menu.png" alt="Menu lateral com grupos Configurações, Ferramentas e Sessão" width="55%"><br><sub><b>Menu</b> — Configurações (Minha conta, Configurar tarefas), Ferramentas e Sessão.</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/img/configuracoes-celular.png" alt="Configurar tarefas no celular" width="45%"><br><sub><b>Configurações no celular</b> — seções numa faixa fixa no topo.</sub></td>
+    <td></td>
   </tr>
   <tr>
     <td><img src="docs/img/agenda-escuro.png" alt="Agenda no tema escuro"><br><sub><b>Tema escuro</b> — agenda de um membro vista pela administradora.</sub></td>
@@ -160,12 +178,12 @@ sequenceDiagram
 
 ```mermaid
 flowchart TD
-    N["Nova tarefa"] --> M{"Criada a partir<br/>de um modelo?"}
-    M -- sim --> C1["Pessoas do cargo do modelo<br/>+ administrador"]
-    M -- não --> D{"Tem aparelho<br/>vinculado?"}
-    D -- sim --> C2["Cargos que cuidam dos aparelhos<br/>da categoria (ex.: Manutenção)<br/>+ administrador"]
-    D -- não --> C3["Pessoas do cargo escolhido<br/>por quem criou + administrador"]
-    C1 & C2 & C3 --> E{"Escolheu alguém?"}
+    N["Nova tarefa"] --> C["1. Escolhe o cargo"]
+    C --> M{"2. Tarefa pré-definida<br/>do cargo?"}
+    M -- sim --> P["Etapas / repetição<br/>vêm do modelo"]
+    M -- não --> W["Escreve a tarefa<br/>(aparelho opcional,<br/>só das categorias do cargo)"]
+    P & W --> R["Recebem: pessoas do cargo<br/>+ administrador"]
+    R --> E{"Escolheu alguém?"}
     E -- sim --> F["Vai para essas pessoas aceitarem"]
     E -- não --> G["Aberta para a equipe:<br/>o primeiro que aceitar fica com ela"]
 ```

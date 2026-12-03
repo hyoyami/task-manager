@@ -35,13 +35,34 @@ PHONE = {"width": 390, "height": 844}
 
 
 def pick_emp(pg, uid):
-    """Nova tarefa: escolhe o cargo da pessoa (tarefa escrita na hora exige o cargo) e marca quem vai fazer."""
+    """Nova tarefa: escolhe o cargo da pessoa (chip) e marca quem vai fazer."""
     sel = f'.f_e[value="{uid}"]'
-    if pg.locator(sel).count() == 0 and pg.locator("#f_cg").count():
+    if pg.locator(sel).count() == 0:
         cargo = pg.evaluate(f"state.profiles['{uid}']?.ws?.cargo || Object.keys(companyCargos())[0]")
-        pg.select_option("#f_cg", cargo)
+        pg.click(f'[data-fcg="{cargo}"]')
         pg.wait_for_selector(sel, state="attached")
     pg.check(sel)
+
+
+def pick_cargo(pg, cargo):
+    """Nova tarefa: escolhe o cargo (chip)."""
+    pg.click(f'[data-fcg="{cargo}"]')
+
+
+def pick_dev(pg, dev):
+    """Nova tarefa: escolhe um cargo que cuida da categoria do aparelho (se preciso) e o aparelho."""
+    if pg.locator(f'#f_v option[value="{dev}"]').count() == 0:
+        cargo = pg.evaluate("(id) => { const a = state.devices[id].area; return Object.entries(companyCargos())"
+                            ".find(([k, c]) => c.devAccess !== 'log' && (c.cats || []).includes(a))[0]; }", dev)
+        pg.click(f'[data-fcg="{cargo}"]')
+    pg.select_option("#f_v", dev)
+
+
+def pick_model(pg, mid, cargo=None):
+    """Nova tarefa: escolhe o cargo (o primeiro do modelo) e a tarefa pré-definida."""
+    cargo = cargo or pg.evaluate("(id) => taskModel(id) && modelCargos(taskModel(id))[0]", mid)
+    pg.click(f'[data-fcg="{cargo}"]')
+    pg.click(f'[data-fmod="{mid}"]')
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
@@ -92,14 +113,14 @@ def main():
         def ask(title, desc, prio="neutra", dev=None, problem=None, to=rafael):
             r.click("#nfab")
             if dev:
-                pg.select_option("#f_v", devs[dev])
+                pick_dev(pg, devs[dev])
                 r.wait()
             if problem:
                 r.click(f'[data-pk="{problem}"]')
             if title:
                 pg.fill("#f_t", title)
             pg.fill("#f_d", desc)
-            pg.select_option("#f_p", prio)
+            pg.click(f'[data-fp="{prio}"]')
             if to:
                 pick_emp(pg, to)
             r.click("#f_go")
@@ -163,18 +184,16 @@ def main():
         snap("tarefas")
         r.logout()
 
-        # Solicitante: nova tarefa com aparelho e manutenção periódica.
+        # Nova tarefa: cargo → aparelho → problema (3 toques) e Enviar.
         r.login("carlos@exemplo.com")
         r.tab("equipe")
         rafael = pg.evaluate("Object.values(state.profiles).find((p) => p.name === 'Rafael Lima').id")
         r.click(f'[data-tsec="{rafael}:queue"]')  # lista "Na fila" aberta no cartão de quem está executando
         snap("equipe", full=True)
         r.click("#nfab")
-        pg.select_option("#f_v", devs["Epson Financeiro"])
+        pick_dev(pg, devs["Epson Financeiro"])
         r.wait()
         r.click('[data-pk="Esvaziar Impressora"]')
-        pg.check("#f_rc")
-        pg.fill("#f_rn", "2")
         r.wait()
         snap("nova-tarefa", "#mdb")
         r.click("#dn_no")
@@ -192,7 +211,7 @@ def main():
             ("Backup do servidor", "ti", "periodica", "7"),
         ]:
             pg.fill("#tm_n", name)
-            pg.select_option("#tm_c", cargo)
+            pg.check(f'.tm_c[value="{cargo}"]')
             pg.select_option("#tm_k", kind)
             if kind == "etapas":
                 pg.fill("#tm_s", extra)
@@ -205,7 +224,7 @@ def main():
         # Tarefa pelo modelo por etapas, para a Joana (só a Impressão e o admin podem receber).
         prova = pg.evaluate("taskModels().find(m => m.n === 'Correção de prova').id")
         r.click("#nfab")
-        pg.select_option("#f_mod", prova)
+        pick_model(pg, prova)
         r.wait()
         pg.check(f'.f_e[value="{joana}"]')
         snap("nova-tarefa-etapas", "#mdb")
@@ -257,8 +276,20 @@ def main():
         snap("estoque", full=True)
         r.logout()
 
-        # Tema escuro (administradora vendo a agenda do Rafael).
+        # Telas de configuração: menu, Minha conta (computador) e Configurar tarefas (celular).
         r.login("marina@exemplo.com")
+        r.click("#mnb")
+        r.wait(300)
+        snap("menu", "#mn")
+        r.click("#mnx")
+        r.menu("perfil")
+        snap("minha-conta", full=False)
+        pg.set_viewport_size(PHONE)
+        r.menu("tmodels")
+        snap("configuracoes-celular")
+        pg.set_viewport_size(DESKTOP)
+
+        # Tema escuro (administradora vendo a agenda do Rafael).
         r.menu("perfil")
         r.click('[data-th="dark"]')
         r.tab("agenda")
