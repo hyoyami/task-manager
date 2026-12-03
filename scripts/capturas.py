@@ -166,7 +166,9 @@ def main():
         # Solicitante: nova tarefa com aparelho e manutenção periódica.
         r.login("carlos@exemplo.com")
         r.tab("equipe")
-        snap("equipe")
+        rafael = pg.evaluate("Object.values(state.profiles).find((p) => p.name === 'Rafael Lima').id")
+        r.click(f'[data-tsec="{rafael}:queue"]')  # lista "Na fila" aberta no cartão de quem está executando
+        snap("equipe", full=True)
         r.click("#nfab")
         pg.select_option("#f_v", devs["Epson Financeiro"])
         r.wait()

@@ -109,7 +109,7 @@ todo mundo do que mudou.
     <td><img src="docs/img/tarefas.png" alt="Aba Tarefas com filtros"><br><sub><b>Tarefas</b> — filtros "Criada por" e "Vinculada a"; aparelho em destaque em cada cartão.</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/img/equipe.png" alt="Aba Equipe com a disponibilidade de cada pessoa"><br><sub><b>Equipe</b> — quem está livre, ocupado (e com o quê) ou indisponível.</sub></td>
+    <td><img src="docs/img/equipe.png" alt="Aba Equipe com um cartão por pessoa: cargo, progresso da tarefa em andamento, fila, pausadas e concluídas"><br><sub><b>Equipe</b> — cartão de cada pessoa: cargo, disponibilidade, progresso da tarefa em andamento, quantas estão na fila, pausadas e concluídas (listas que abrem e fecham) e "+" para criar uma tarefa já para ela.</sub></td>
     <td><img src="docs/img/empresa.png" alt="Aba Empresa com endereço e feriados"><br><sub><b>Empresa</b> — endereço pelo CEP e feriados da cidade (administrador).</sub></td>
   </tr>
   <tr>

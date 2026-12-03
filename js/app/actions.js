@@ -861,6 +861,7 @@ const ACTIONS_BY_DATA = {
   ok: async () => { await applyProposal(); render(); },
   no: () => { ui.proposal = null; render(); },
   send: (v) => { ui.presetEmp = v; openNewTask(); },
+  tsec: (v) => { ui.teamOpen = { ...(ui.teamOpen || {}), [v]: !ui.teamOpen?.[v] }; render(); },
   pk: (v) => toggleProblem(v),
   // Aparelhos e categorias
   dev: (v) => openDevice(v),

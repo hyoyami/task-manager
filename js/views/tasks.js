@@ -95,10 +95,20 @@ function employeePicker(spec = {}) {
     + ' e o administrador; o primeiro que aceitar fica com ela.</p>';
 }
 
+/**
+ * Cargo já escolhido quando a Nova tarefa abre para uma pessoa ("+" da Equipe): o cargo dela; o administrador
+ * (sem cargo, recebe de qualquer um) entra no primeiro cargo da lista, para já aparecer marcado.
+ */
+function presetCargo() {
+  const p = ui.presetEmp && state.profiles[ui.presetEmp];
+  if (!p) return '';
+  if (cargoOf(p)) return p.ws.cargo;
+  return p.role === 'admin' ? Object.keys(companyCargos())[0] || '' : '';
+}
+
 /** Cargo de destino (tarefa escrita na hora, sem modelo nem aparelho). */
 function cargoPicker(current = '') {
-  const preset = ui.presetEmp && cargoOf(state.profiles[ui.presetEmp]) ? state.profiles[ui.presetEmp].ws.cargo : '';
-  const value = current || preset;
+  const value = current || presetCargo();
   return '<label for="f_cg">Para qual cargo</label><select id="f_cg"><option value="">Selecione…</option>'
     + each(Object.entries(companyCargos()), ([k, c]) => '<option value="' + esc(k) + '"' + when(k === value, ' selected') + '>' + esc(c.n) + '</option>')
     + '</select><p class="muted">Só as pessoas desse cargo (e o administrador) podem receber.</p>';
@@ -175,8 +185,7 @@ function newTaskForm() {
     + '</select><p class="muted">Com aparelho (e sem modelo), a tarefa vira pedido de manutenção: só os cargos que cuidam dos aparelhos '
     + 'da categoria e o administrador podem recebê-la.</p>'
     + '<div id="f_cgbox">' + cargoPicker() + '</div>'
-    + '<div id="f_ebox">' + employeePicker(ui.presetEmp && cargoOf(state.profiles[ui.presetEmp])
-      ? { cargo: state.profiles[ui.presetEmp].ws.cargo } : {}) + '</div>'
+    + '<div id="f_ebox">' + employeePicker(presetCargo() ? { cargo: presetCargo() } : {}) + '</div>'
     + '<div id="f_kbox">' + problemPicker('') + '</div>'
     + '<div id="f_rbox">' + recurrencePicker(null, null) + '</div>'
     + '<label>Prioridade</label><select id="f_p"><option value="neutra">Neutra</option><option value="alta">Alta</option><option value="baixa">Baixa</option></select>'

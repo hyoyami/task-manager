@@ -314,6 +314,11 @@ já confirmadas, sem enviar e-mail, e para limpar tudo no final).
 - Aba Tarefas › Ativas: as tarefas da pessoa + as abertas que ela pode assumir, com filtros **"Criada por"**
   (`ui.taskReq`, `#tf_r`) e **"Vinculada a"** (`ui.taskEmp`, `#tf_e`; `'__none'` = sem usuário vinculado). As sem
   usuário vinculado (abertas para a equipe) ficam no final, sob "Sem usuário vinculado".
+- **Aba Equipe** (`views/team.js`): um cartão por pessoa (grade `.team-grid`) com avatar, nome, **cargo**, disponibilidade
+  (`employeeStatus()`), anel com o progresso da tarefa em andamento (`taskProgress()`: etapas feitas ou `workedMin`/`dur`),
+  números "na fila" (aguardando/pendente/agendada), "pausadas" e "concluídas" (7 dias), barra empilhada e listas por situação
+  que abrem/fecham (`data-tsec="<uid>:run|paused|queue|done"`, estado em `ui.teamOpen`; tocar na tarefa abre os detalhes).
+  O "+" (`data-send`) abre a Nova tarefa já com a pessoa marcada (`presetCargo()`: o cargo dela; admin → o primeiro cargo).
 - Ninguém é notificado das próprias ações (`notify()` ignora o próprio usuário).
 
 ## Convenções do código

@@ -846,3 +846,52 @@ ol.steps li.done { color: var(--muted); }
 ol.steps li.current { font-weight: 700; }
 .model-summary { margin: 8px 0; }
 .model-card .row.actions { margin-top: 8px; }
+
+/* ---------- Aba Equipe: cartões das pessoas ---------- */
+.team-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); align-items: start; }
+.team-grid .card { margin: 0; }
+.member-card { display: flex; flex-direction: column; gap: 10px; }
+.member-name { font-size: 15px; }
+.cargo-tag { margin-top: 3px; font-weight: 600; }
+.add-task { width: 36px; height: 36px; min-height: 36px; padding: 0; border-radius: 50%; font-size: 22px; line-height: 1;
+  flex: none; }
+.add-task:hover { filter: brightness(1.15); }
+.member-avail { font-size: 13px; }
+.member-avail .dot { width: 9px; height: 9px; }
+.small-caps { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+.member-now { display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 10px; background: var(--accent-soft); cursor: pointer; }
+.member-now.idle { cursor: default; }
+.member-now b { display: block; overflow-wrap: anywhere; }
+.ring { position: relative; width: 64px; height: 64px; flex: none; }
+.ring svg { transform: rotate(-90deg); }
+.ring circle { fill: none; stroke-width: 7; }
+.ring .ring-bg { stroke: var(--border); }
+.ring .ring-fg { stroke: var(--success); stroke-linecap: round; transition: stroke-dasharray .4s; }
+.ring b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 14px; font-variant-numeric: tabular-nums; }
+.member-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; text-align: center; }
+.member-stat b { display: block; font-size: 22px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.member-stat .muted { font-size: 12px; }
+.member-bar { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: var(--accent-soft); gap: 2px; }
+.member-bar span { display: block; height: 100%; min-width: 6px; }
+/* Cores dos grupos (sempre com texto/ícone ao lado). */
+.tg-run { --tg: #3b82f6; }
+.tg-paused { --tg: var(--warning); }
+.tg-queue { --tg: var(--muted); }
+.tg-done { --tg: var(--success); }
+.member-bar .tg-run, .member-bar .tg-paused, .member-bar .tg-queue, .member-bar .tg-done { background: var(--tg); }
+.tg-t-queue { color: var(--text); }
+.tg-t-paused { color: var(--warning); }
+.tg-t-done { color: var(--success); }
+.member-sec { border-top: 1px solid var(--border); }
+.member-sec-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 2px; border: 0; background: none; margin: 0;
+  color: var(--text); font-size: 13px; text-align: left; min-height: 0; border-radius: 0; }
+.member-sec-head:disabled, .member-sec-head:disabled:hover { opacity: .55; cursor: default; background: none; }
+.member-sec-head .caret { width: 12px; color: var(--muted); }
+.member-sec-head .count { font-variant-numeric: tabular-nums; }
+.tg-chip { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; font-size: 10px;
+  color: var(--tg); background: color-mix(in srgb, var(--tg) 16%, transparent); }
+.member-tasks { list-style: none; margin: 0 0 8px; padding: 0; }
+.member-tasks li { display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-radius: 6px; font-size: 13px; cursor: pointer; }
+.member-tasks li:hover { background: var(--accent-soft); }
+.member-tasks .prio-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.member-card .actions { margin-top: 0; }

@@ -1928,6 +1928,16 @@ def overtime_flow(browser, shots_dir):
     assert any("hora extra: 30 min" in h["x"] for h in t["hist"]), t["hist"]
     r.tab("equipe")
     assert "Em hora extra até 19:00 (Fechamento)" in pg.inner_text("#app")
+    # Cartão da Equipe: listas por situação abrem/fecham; "+" abre a Nova tarefa já vinculada à pessoa.
+    sec = pg.locator(".member-card [data-tsec]:not([disabled])").first
+    other = sec.get_attribute("data-tsec").split(":")[0]
+    sec.click()
+    r.wait()
+    assert pg.locator(".member-tasks li").count() >= 1
+    r.click(f'.member-card [data-send="{other}"]')
+    assert pg.evaluate("ui.presetEmp") == other and pg.locator("#f_t").count() == 1
+    assert pg.locator(f'#mdb input[value="{other}"]:checked').count() == 1, pg.inner_html("#f_ebox")
+    r.click("#dn_no")
 
     # Imprevista: às 19:30 (depois da hora extra) aceita outra — vai para amanhã — e inicia agora, com confirmação.
     at(19, 30)
